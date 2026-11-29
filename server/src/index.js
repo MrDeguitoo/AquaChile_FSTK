@@ -5,6 +5,7 @@ import pg from 'pg';
 import { fileURLToPath } from 'url';
 import { dirname, join, extname } from 'path';
 import dotenv from 'dotenv';
+import { generarPreguntasEntrevista, AiError } from './services/aiService.js';
 
 dotenv.config();
 
@@ -292,6 +293,54 @@ app.post('/api/usuarios', async (req, res) => {
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// ============================================
+// ENDPOINT IA - Preguntas de entrevista
+// ============================================
+
+// TODO(JWT): proteger con middleware de autenticación y rol
+app.post('/api/ia/preguntas-entrevista', async (req, res) => {
+  try {
+    const { solicitud_id } = req.body;
+
+    // Validar solicitud_id: entero positivo
+    if (!Number.isInteger(solicitud_id) || solicitud_id <= 0) {
+      return res.status(400).json({ error: 'solicitud_id inválido' });
+    }
+
+    // Consultar solicitud con join para obtener cargo, unidad y familia_cargo
+    const result = await pool.query(
+      `SELECT s.cargo_postulado, s.unidad, c.familia_cargo
+       FROM solicitudes s
+       JOIN candidatos c ON c.id = s.candidato_id
+       WHERE s.id = $1`,
+      [solicitud_id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Solicitud no encontrada' });
+    }
+
+    const { cargo_postulado, unidad, familia_cargo } = result.rows[0];
+
+    // Llamar al servicio de IA
+    const data = await generarPreguntasEntrevista({
+      cargo: cargo_postulado,
+      familia: familia_cargo,
+      unidad: unidad || ''
+    });
+
+    res.json(data);
+  } catch (error) {
+    console.error('Error en /api/ia/preguntas-entrevista:', error);
+
+    if (error instanceof AiError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+
+    res.status(500).json({ error: 'Error interno del servidor' });
+  }
 });
 
 // Iniciar servidor
