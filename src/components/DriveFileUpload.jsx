@@ -64,12 +64,17 @@ export default function DriveFileUpload({
       return;
     }
 
+    console.log('[DEBUG DriveFileUpload] File selected:', selectedFile.name, selectedFile.size, selectedFile.type);
     setError('');
     setFile(selectedFile);
 
     // If uploadToDrive is enabled, upload immediately
     if (uploadToDrive && onUpload) {
+      console.log('[DEBUG DriveFileUpload] Calling onUpload');
       uploadFile(selectedFile);
+    } else if (onUpload) {
+      console.log('[DEBUG DriveFileUpload] uploadToDrive=false, calling onUpload to set file in parent');
+      onUpload(selectedFile);
     }
   }, [validateFile, uploadToDrive, onUpload, uploadFile]);
 

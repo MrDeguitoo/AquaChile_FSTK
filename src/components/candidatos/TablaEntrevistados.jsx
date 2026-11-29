@@ -1,0 +1,151 @@
+import { useState } from 'react';
+import { Calendar, CheckCircle2, Eye, Clock } from 'lucide-react';
+
+export default function TablaEntrevistados({
+  candidatos,
+  selectedCandidateId,
+  onSelectCandidate,
+  user,
+}) {
+  // Candidates who have been interviewed (have interview date in the past or have completion status)
+  // For now, we'll show candidates who have fecha_reunion in the past
+  const now = new Date();
+  const candidatosEntrevistados = candidatos.filter(c => {
+    if (!c.fecha_reunion) return false;
+    return new Date(c.fecha_reunion) < now;
+  });
+
+  return (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      <div className="p-4 border-b border-gray-100 flex justify-between items-center">
+        <h3 className="font-semibold text-gray-800 flex items-center space-x-2">
+          <CheckCircle2 className="w-5 h-5 text-green-600" />
+          <span>Entrevistados ({candidatosEntrevistados.length})</span>
+        </h3>
+        <span className="text-xs bg-green-50 text-green-700 px-2.5 py-1 rounded-full font-medium">
+          Entrevista realizada
+        </span>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr className="bg-gray-50 text-gray-500 uppercase text-xs tracking-wider border-b">
+              <th className="p-3.5">Nombre</th>
+              <th className="p-3.5">Correo</th>
+              <th className="p-3.5">Cargo</th>
+              <th className="p-3.5">Familia</th>
+              <th className="p-3.5 text-center">CV</th>
+              <th className="p-3.5">Fecha Entrevista</th>
+              <th className="p-3.5 text-center">Comentarios</th>
+              <th className="p-3.5 text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {candidatosEntrevistados.length === 0 && (
+              <tr>
+                <td colSpan={8} className="p-6 text-center text-gray-400">
+                  No hay candidatos entrevistados aún.
+                </td>
+              </tr>
+            )}
+            {candidatosEntrevistados.map((cand, index) => {
+              const isSelected = selectedCandidateId === cand.id;
+              const isEvenRow = index % 2 === 0;
+              const hasComments = cand.comentarios && cand.comentarios.trim().length > 0;
+              const isPast = cand.fecha_reunion && new Date(cand.fecha_reunion) < now;
+              return (
+                <tr
+                  key={cand.id}
+                  className={`transition-colors ${
+                    isSelected
+                      ? 'bg-green-50/80 font-medium'
+                      : isEvenRow
+                        ? 'bg-gray-50 hover:bg-gray-100'
+                        : 'hover:bg-gray-50'
+                  }`}
+                >
+                  <td className="p-3.5 text-gray-900">{cand.nombre}</td>
+                  <td className="p-3.5 text-gray-600">{cand.correo}</td>
+                  <td className="p-3.5 text-gray-800">{cand.cargo || '—'}</td>
+                  <td className="p-3.5 text-gray-500">{cand.familiaCargo || '—'}</td>
+                  <td className="p-3.5 text-center">
+                    {cand.drive_cv_file_id ? (
+                      <a
+                        href={`https://drive.google.com/file/d/${cand.drive_cv_file_id}/view`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Ver CV de ${cand.nombre} en Google Drive`}
+                        className="inline-flex items-center text-blue-600 hover:text-blue-800 transition-colors"
+                        title="Ver CV en Google Drive"
+                      >
+                        <Eye className="w-5 h-5" />
+                      </a>
+                    ) : cand.cvAdjunto ? (
+                      <span className="inline-flex items-center text-green-600" title={cand.cvAdjunto}>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                      </span>
+                    ) : (
+                      <span className="text-gray-300">—</span>
+                    )}
+                  </td>
+                  <td className="p-3.5">
+                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
+                      isPast ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
+                    }`}>
+                      <Calendar className="w-3.5 h-3.5 mr-1.5" />
+                      {cand.fecha_reunion ? new Date(cand.fecha_reunion).toLocaleString('es-CL', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }) : '—'}
+                      {isPast && <Clock className="w-3.5 h-3.5 ml-1.5" title="Entrevista pasada" />}
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-center">
+                    {hasComments ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          alert(cand.comentarios);
+                        }}
+                        className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 cursor-pointer hover:bg-yellow-200 transition-colors"
+                        title={cand.comentarios}
+                      >
+                        <svg className="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+                        Ver
+                      </button>
+                    ) : (
+                      <span className="text-gray-300 text-xs">Sin comentarios</span>
+                    )}
+                  </td>
+                  <td className="p-3.5 text-center">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectCandidate(isSelected ? null : cand);
+                      }}
+                      aria-label={isSelected ? `Deseleccionar a ${cand.nombre}` : `Seleccionar para ver a ${cand.nombre}`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center space-x-1 mx-auto ${
+                        isSelected
+                          ? 'bg-green-600 text-white shadow-sm'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{isSelected ? 'Deseleccionar' : 'Ver'}</span>
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

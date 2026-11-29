@@ -32,12 +32,73 @@ export async function sendEmail({ to, subject, html, text }) {
 }
 
 /**
+ * Generate Google Calendar URL for adding an event
+ * @param {Object} params - Event parameters
+ * @returns {string} Google Calendar URL
+ */
+function generateGoogleCalendarUrl({ title, startDate, endDate, details, location }) {
+  const formatDate = (date) => {
+    const d = new Date(date);
+    return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  };
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${formatDate(startDate)}/${formatDate(endDate)}`,
+    details: details,
+    location: location || '',
+  });
+
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+/**
  * Send welcome/confirmation email to a new candidate
  * @param {Object} candidate - Candidate data
  * @returns {Promise<Object>} Send result
  */
 export async function sendCandidateConfirmation(candidate) {
-  const { nombre, email, cargo, familiaCargo } = candidate;
+  const { nombre, email, cargo, familiaCargo, comentarios, fecha_reunion } = candidate;
+
+  // Generate Google Calendar link if meeting date is provided
+  let calendarLink = null;
+  let meetingHtml = '';
+  if (fecha_reunion) {
+    const startDate = new Date(fecha_reunion);
+    const endDate = new Date(startDate.getTime() + 60 * 60 * 1000); // 1 hour default duration
+    const title = `Entrevista Psicolaboral - ${nombre}`;
+    const details = `Entrevista psicolaboral para ${nombre}.\nCargo: ${cargo || 'No especificado'}\nFamilia: ${familiaCargo || 'No especificada'}\n\nComentarios: ${comentarios || 'Sin comentarios adicionales'}`;
+    const location = 'AquaChile - Oficina de Reclutamiento';
+
+    calendarLink = generateGoogleCalendarUrl({ title, startDate, endDate, details, location });
+
+    const formattedDate = startDate.toLocaleString('es-CL', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    meetingHtml = `
+      <div style="background: #fef3c7; border: 1px solid #f59e0b; padding: 20px; border-radius: 8px; margin: 20px 0;">
+        <h3 style="margin-top: 0; color: #92400e;">📅 Reunión Programada</h3>
+        <p style="margin: 0;"><strong>Fecha y hora:</strong> ${formattedDate}</p>
+        <p style="margin: 10px 0 0;"><strong>Duración estimada:</strong> 1 hora</p>
+        <p style="margin: 10px 0 0;"><strong>Lugar:</strong> ${location}</p>
+        ${calendarLink ? `
+        <div style="text-align: center; margin-top: 16px;">
+          <a href="${calendarLink}"
+             style="background: #1e3a8a; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">
+            📅 Añadir a Google Calendar
+          </a>
+        </div>
+        ` : ''}
+      </div>
+    `;
+  }
 
   const html = `
     <!DOCTYPE html>
@@ -53,21 +114,24 @@ export async function sendCandidateConfirmation(candidate) {
       </div>
 
       <div style="background: #f8fafc; padding: 30px; border-radius: 0 0 12px 12px; border: 1px solid #e2e8f0; border-top: none;">
-        <h2 style="color: #1e3a8a; margin-top: 0;">¡Bienvenido al proceso de evaluación, ${nombre}!</h2>
+        <h2 style="color: #1e3a8a; margin-top: 0;">¡Hola ${nombre}!</h2>
 
-        <p>Hemos registrado tu postulación para el cargo de <strong>${cargo}</strong> en el área de <strong>${familiaCargo}</strong>.</p>
+        <p>Se ha registrado una cita para entrevista psicolaboral en AquaChile.</p>
 
         <div style="background: white; padding: 20px; border-radius: 8px; border: 1px solid #e2e8f0; margin: 20px 0;">
-          <h3 style="margin-top: 0; color: #374151;">Detalles de tu postulación:</h3>
+          <h3 style="margin-top: 0; color: #374151;">Detalles del registro:</h3>
           <ul style="margin: 0; padding-left: 20px;">
             <li><strong>Nombre:</strong> ${nombre}</li>
-            <li><strong>Cargo:</strong> ${cargo}</li>
-            <li><strong>Familia de cargo:</strong> ${familiaCargo}</li>
             <li><strong>Correo:</strong> ${email}</li>
+            ${cargo ? `<li><strong>Cargo actual:</strong> ${cargo}</li>` : ''}
+            ${familiaCargo ? `<li><strong>Familia de cargo:</strong> ${familiaCargo}</li>` : ''}
+            ${comentarios ? `<li><strong>Comentarios:</strong> ${comentarios}</li>` : ''}
           </ul>
         </div>
 
-        <p>Nuestro equipo de reclutamiento revisará tu perfil y te contactará pronto para coordinar los siguientes pasos del proceso de evaluación psicolaboral.</p>
+        ${meetingHtml}
+
+        <p>Nuestro equipo de reclutamiento te contactará para confirmar los detalles.</p>
 
         <p style="margin-top: 30px;">Si tienes alguna consulta, no dudes en contactarnos.</p>
 
@@ -84,7 +148,7 @@ export async function sendCandidateConfirmation(candidate) {
 
   return sendEmail({
     to: email,
-    subject: 'Confirmación de postulación - AquaChile Evaluación Psicolaboral',
+    subject: 'Confirmación de entrevista psicolaboral - AquaChile',
     html,
   });
 }

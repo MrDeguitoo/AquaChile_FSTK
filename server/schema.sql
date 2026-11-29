@@ -26,6 +26,8 @@ CREATE TABLE candidatos (
     familia_cargo VARCHAR(100) NOT NULL,
     cv_url VARCHAR(255),
     drive_cv_file_id VARCHAR(255),
+    comentarios TEXT,
+    fecha_reunion TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

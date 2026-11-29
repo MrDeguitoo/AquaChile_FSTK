@@ -11,7 +11,7 @@ function getRoleConfig(role) {
   return configs[role] || { icon: UserCog, color: 'text-gray-700', label: role || 'Usuario' };
 }
 
-export default function Sidebar({ mobileOpen, closeMobile }) {
+export default function Sidebar() {
   const { user } = useAuth();
   const roleConfig = getRoleConfig(user?.role);
   const RoleIcon = roleConfig.icon;
@@ -24,7 +24,7 @@ export default function Sidebar({ mobileOpen, closeMobile }) {
     }`;
 
   return (
-    <aside className={`bg-white border-r border-gray-200 p-4 ${mobileOpen ? 'block' : 'hidden'} md:block`}>
+    <aside className="bg-white border-r border-gray-200 p-4 hidden md:block">
       {/* Badge de Rol */}
       <div className="mb-5 p-3 bg-gray-50 border border-gray-200 rounded-lg flex items-center space-x-2.5">
         <RoleIcon className={`w-5 h-5 ${roleConfig.color} flex-shrink-0`} data-testid="role-icon" />
@@ -41,17 +41,17 @@ export default function Sidebar({ mobileOpen, closeMobile }) {
       </p>
 
       <nav className="space-y-1">
-        <NavLink to="/dashboard" onClick={closeMobile} className={linkClass}>
+        <NavLink to="/dashboard"  className={linkClass}>
           <LayoutDashboard className="w-4 h-4" />
           <span>Dashboard</span>
         </NavLink>
 
-        <NavLink to="/candidatos" onClick={closeMobile} className={linkClass}>
+        <NavLink to="/candidatos"  className={linkClass}>
           <Users className="w-4 h-4" />
           <span>Candidatos</span>
         </NavLink>
 
-        <NavLink to="/solicitudes" onClick={closeMobile} className={linkClass}>
+        <NavLink to="/solicitudes"  className={linkClass}>
           <ClipboardList className="w-4 h-4" />
           <span>Solicitudes</span>
         </NavLink>

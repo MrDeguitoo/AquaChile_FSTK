@@ -43,6 +43,16 @@ export const api = {
       method: 'POST',
       body: formData,
     }),
+    // Update existing candidate (for interview scheduling)
+    update: (id, formData) => fetchApi(`/candidatos/${id}`, {
+      method: 'PUT',
+      body: formData,
+    }),
+    // Cancel interview with reason
+    cancel: (id, reason) => fetchApi(`/candidatos/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
     // Upload CV to Google Drive
     uploadCV: (candidateId, file) => {
       const formData = new FormData();
@@ -53,6 +63,10 @@ export const api = {
         body: formData,
       });
     },
+    // Delete candidate
+    delete: (id) => fetchApi(`/candidatos/${id}`, {
+      method: 'DELETE',
+    }),
   },
 
   // ============================================
@@ -186,10 +200,11 @@ export const api = {
     },
 
     // Upload candidate CV
-    uploadCandidateCV: (candidateId, file) => {
+    uploadCandidateCV: (candidateData, file) => {
+      console.log('[DEBUG API] uploadCandidateCV called:', candidateData?.id, file?.name, file?.size);
       const formData = new FormData();
       formData.append('cv', file);
-      formData.append('candidato', JSON.stringify({ id: candidateId }));
+      formData.append('candidato', JSON.stringify(candidateData));
       return fetchApi('/drive/candidate-cv', {
         method: 'POST',
         body: formData,
@@ -218,6 +233,9 @@ export const api = {
       const query = maxResults ? `?maxResults=${maxResults}` : '';
       return fetchApi(`/drive/folders/${folderId}/files${query}`);
     },
+
+    // Check Drive connection health
+    checkHealth: () => fetchApi('/drive/health'),
   },
 
   // ============================================
@@ -226,6 +244,7 @@ export const api = {
   health: {
     check: () => fetchApi('/health'),
   },
-};
+
+  };
 
 export default api;

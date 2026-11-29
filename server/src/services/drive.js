@@ -1,4 +1,5 @@
 import { google } from 'googleapis';
+import { Readable } from 'stream';
 
 // const SCOPES = ['https://www.googleapis.com/auth/drive.file']; // Defined inline where used
 
@@ -54,6 +55,8 @@ export async function uploadFile({ name, mimeType, content, folderId }) {
     throw new Error('No folder ID provided. Set GOOGLE_DRIVE_FOLDER_ID in .env or pass folderId parameter.');
   }
 
+  console.log('[DEBUG drive.js] Uploading file:', name, 'to folder:', parentFolder, 'mimeType:', mimeType);
+
   try {
     const response = await drive.files.create({
       requestBody: {
@@ -67,10 +70,18 @@ export async function uploadFile({ name, mimeType, content, folderId }) {
       fields: 'id,name,size,mimeType,webViewLink,webContentLink,createdTime',
     });
 
+    console.log('[DEBUG drive.js] File uploaded successfully:', response.data.id);
     return { success: true, file: response.data };
   } catch (error) {
-    console.error('Error uploading file to Google Drive:', error);
-    return { success: false, error: error.message };
+    console.error('[ERROR drive.js] Error uploading file to Google Drive:', error);
+    // Provide more detailed error info
+    const errorDetails = {
+      code: error.code,
+      message: error.message,
+      errors: error.errors
+    };
+    console.error('[ERROR drive.js] Error details:', JSON.stringify(errorDetails, null, 2));
+    return { success: false, error: error.message, details: errorDetails };
   }
 }
 
@@ -219,6 +230,8 @@ export async function createFolder(name, parentId) {
     throw new Error('No parent folder ID provided. Set GOOGLE_DRIVE_FOLDER_ID in .env or pass parentId parameter.');
   }
 
+  console.log('[DEBUG drive.js] Creating folder:', name, 'in parent:', folderParentId);
+
   try {
     const response = await drive.files.create({
       requestBody: {
@@ -229,9 +242,26 @@ export async function createFolder(name, parentId) {
       fields: 'id,name,webViewLink',
     });
 
+    console.log('[DEBUG drive.js] Folder created:', response.data.id);
     return { success: true, folder: response.data };
   } catch (error) {
     console.error('Error creating folder in Google Drive:', error);
+    // Check if folder already exists
+    if (error.code === 409 || error.message?.includes('already exists') || error.message?.includes('duplicate')) {
+      // Try to find the existing folder
+      try {
+        const listResult = await drive.files.list({
+          q: `'${folderParentId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${name}' and trashed=false`,
+          fields: 'files(id,name,webViewLink)',
+        });
+        if (listResult.data.files && listResult.data.files.length > 0) {
+          console.log('[DEBUG drive.js] Found existing folder:', listResult.data.files[0].id);
+          return { success: true, folder: listResult.data.files[0] };
+        }
+      } catch (findError) {
+        console.error('[ERROR drive.js] Failed to find existing folder:', findError);
+      }
+    }
     return { success: false, error: error.message };
   }
 }
@@ -242,8 +272,37 @@ export async function createFolder(name, parentId) {
  * @returns {Promise<Object>} Created folder info
  */
 export async function createCandidateFolder(candidato) {
-  const folderName = `${candidato.rut || candidato.id} - ${candidato.nombre}`;
+  const rut = candidato.rut || candidato.id || 'sin-rut';
+  const nombre = candidato.nombre || 'sin-nombre';
+  const folderName = `${rut} - ${nombre}`;
   return createFolder(folderName);
+}
+
+/**
+ * Create a JSON file with candidate data in their folder
+ * @param {Object} candidato - Candidate data
+ * @param {string} folderId - Parent folder ID
+ * @returns {Promise<Object>} Upload result
+ */
+export async function createCandidateDataFile(candidato, folderId) {
+  const data = {
+    id: candidato.id,
+    rut: candidato.rut,
+    nombre: candidato.nombre,
+    email: candidato.email,
+    cargo: candidato.cargo,
+    familia_cargo: candidato.familia_cargo,
+    fecha_registro: new Date().toISOString(),
+  };
+  const jsonContent = JSON.stringify(data, null, 2);
+  const fileName = `datos_candidato_${candidato.rut || candidato.id}.json`;
+
+  return uploadFile({
+    name: fileName,
+    mimeType: 'application/json',
+    content: Readable.from(Buffer.from(jsonContent, 'utf-8')),
+    folderId,
+  });
 }
 
 /**
@@ -272,40 +331,97 @@ export async function listFiles(folderId, maxResults = 100) {
 
 /**
  * Upload CV file for a candidate
- * @param {Object} file - Multer file object
+ * @param {Object} file - File object (from multer or express-fileupload)
  * @param {Object} candidato - Candidate data
  * @returns {Promise<Object>} Upload result with file info
  */
 export async function uploadCandidateCV(file, candidato) {
+  // Handle both multer (originalname, buffer, path) and express-fileupload (name, data) formats
+  const fileName = file.originalname || file.name;
+  const fileSize = file.size;
+  const fileMimeType = file.mimetype;
+  const hasBuffer = !!(file.buffer || file.data);
+  const hasPath = !!file.path;
+
+  const rut = candidato.rut || candidato.id || 'sin-rut';
+  const nombre = candidato.nombre || 'sin-nombre';
+
+  console.log('[DEBUG drive.js] uploadCandidateCV called:', {
+    fileName,
+    fileSize,
+    fileMimeType,
+    hasBuffer,
+    hasPath,
+    candidato: { id: candidato.id, rut, nombre },
+    candidatoRaw: candidato  // Log the full candidato object
+  });
+
   // Create or get candidate folder
   let folderResult = await createCandidateFolder(candidato);
 
   if (!folderResult.success) {
+    console.log('[DEBUG drive.js] Folder creation failed, trying to find existing folder:', folderResult.error);
     // Folder might already exist, try to find it
     const rootFolderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
     const listResult = await listFiles(rootFolderId);
     if (listResult.success) {
       const existingFolder = listResult.files.find(f =>
-        f.name.includes(candidato.rut || candidato.id) && f.name.includes(candidato.nombre)
+        f.name.includes(rut) && f.name.includes(nombre)
       );
       if (existingFolder) {
         folderResult = { success: true, folder: existingFolder };
+        console.log('[DEBUG drive.js] Found existing folder:', existingFolder.id);
       }
     }
   }
 
   if (!folderResult.success) {
+    console.error('[ERROR drive.js] Could not create or find candidate folder');
     return { success: false, error: 'Could not create or find candidate folder' };
   }
 
-  // Upload the CV
-  const fileName = `CV_${candidato.nombre.replace(/\s+/g, '_')}_${Date.now()}${getFileExtension(file.originalname)}`;
-  return uploadFile({
-    name: fileName,
-    mimeType: file.mimetype,
-    content: file.buffer,
-    folderId: folderResult.folder.id,
-  });
+  // Upload the CV - handle both memory storage (file.buffer/file.data) and disk storage (file.path)
+  const safeNombre = nombre.replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\-]/g, '');
+  const fileNameUpload = `CV_${safeNombre}_${Date.now()}${getFileExtension(fileName)}`;
+  console.log('[DEBUG drive.js] Uploading file:', fileNameUpload, 'to folder:', folderResult.folder.id);
+
+  let content;
+  if (file.buffer) {
+    // Multer memory storage - Buffer to stream
+    content = Readable.from(file.buffer);
+    console.log('[DEBUG drive.js] Using file.buffer for upload (converted to stream)');
+  } else if (file.data) {
+    // express-fileupload memory storage - Buffer to stream
+    content = Readable.from(file.data);
+    console.log('[DEBUG drive.js] Using file.data for upload (converted to stream)');
+  } else if (file.path) {
+    // Disk storage - read from file path
+    const fs = await import('fs');
+    content = fs.createReadStream(file.path);
+    console.log('[DEBUG drive.js] Using file.path for upload:', file.path);
+  } else {
+    console.error('[ERROR drive.js] No file content available');
+    return { success: false, error: 'No file content available for upload' };
+  }
+
+  try {
+    const result = await uploadFile({
+      name: fileNameUpload,
+      mimeType: fileMimeType,
+      content,
+      folderId: folderResult.folder.id,
+    });
+    console.log('[DEBUG drive.js] CV upload result:', result);
+
+    // Create JSON file with candidate data
+    const dataFileResult = await createCandidateDataFile(candidato, folderResult.folder.id);
+    console.log('[DEBUG drive.js] Data file upload result:', dataFileResult);
+
+    return result;
+  } catch (error) {
+    console.error('[ERROR drive.js] Upload failed:', error);
+    return { success: false, error: error.message };
+  }
 }
 
 /**

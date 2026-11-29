@@ -23,8 +23,7 @@ describe('FormSolicitud', () => {
   const fillForm = async ({
     candidatoId = '1',
     analistaId = '1',
-    cargoPostulado = 'Jefe de Centro',
-    unidad = 'CECO Planta Norte',
+    ceco = 'CECO Planta Norte',
     ubicacion = 'Puerto Montt',
     observaciones = 'Observaciones de prueba',
     // New fields for calendar/email
@@ -46,11 +45,16 @@ describe('FormSolicitud', () => {
     const analistaSelect = screen.getByLabelText(/Analista Asignado \*/i);
     await user.selectOptions(analistaSelect, analistaId);
 
-    // Llenar campos de texto
-    await user.type(screen.getByPlaceholderText(/Jefe de Centro de Cultivo/i), cargoPostulado);
-    await user.type(screen.getByPlaceholderText(/CECO Planta Norte/i), unidad);
-    await user.type(screen.getByPlaceholderText(/Puerto Montt/i), ubicacion);
-    await user.type(screen.getByPlaceholderText(/Notas adicionales/i), observaciones);
+    // Seleccionar CECO (dropdown)
+    const cecoSelect = screen.getByLabelText(/Unidad \/ CECO \*/i);
+    await user.selectOptions(cecoSelect, ceco);
+
+    // Seleccionar Ubicación (dropdown)
+    const ubicacionSelect = screen.getByLabelText(/Ubicación \*/i);
+    await user.selectOptions(ubicacionSelect, ubicacion);
+
+    // Llenar observaciones
+    await user.type(screen.getByPlaceholderText(/Motivo de la entrevista/i), observaciones);
 
     // Calendar picker fields (if visible)
     if (programarEvaluacion) {
@@ -75,10 +79,9 @@ describe('FormSolicitud', () => {
 
     expect(screen.getByLabelText(/Candidato \*/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Analista Asignado \*/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Jefe de Centro de Cultivo/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/CECO Planta Norte/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Puerto Montt/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Notas adicionales/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Unidad \/ CECO \*/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ubicación \*/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Motivo de la entrevista/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Crear Solicitud/i })).toBeInTheDocument();
   });
 
@@ -98,6 +101,44 @@ describe('FormSolicitud', () => {
     expect(options).toHaveLength(2);
     expect(options[1].textContent).toContain('Analista 1');
     expect(options[1].textContent).not.toContain('Evaluador 1');
+  });
+
+  it('muestra CECOs disponibles en el dropdown', () => {
+    render(
+      <FormSolicitud
+        onSolicitudCreated={mockOnSolicitudCreated}
+        candidatos={candidatosPrueba}
+        usuarios={usuariosPrueba}
+      />
+    );
+
+    const cecoSelect = screen.getByLabelText(/Unidad \/ CECO \*/i);
+    const options = cecoSelect.querySelectorAll('option');
+
+    // Debe tener opción por defecto + al menos CECO Planta Norte
+    expect(options.length).toBeGreaterThan(1);
+    // Verificar que CECO Planta Norte está en las opciones
+    const hasPlantaNorte = Array.from(options).some(opt => opt.textContent.includes('CECO Planta Norte'));
+    expect(hasPlantaNorte).toBe(true);
+  });
+
+  it('muestra ubicaciones disponibles en el dropdown', () => {
+    render(
+      <FormSolicitud
+        onSolicitudCreated={mockOnSolicitudCreated}
+        candidatos={candidatosPrueba}
+        usuarios={usuariosPrueba}
+      />
+    );
+
+    const ubicacionSelect = screen.getByLabelText(/Ubicación \*/i);
+    const options = ubicacionSelect.querySelectorAll('option');
+
+    // Debe tener opción por defecto + al menos Puerto Montt
+    expect(options.length).toBeGreaterThan(1);
+    // Verificar que Puerto Montt está en las opciones
+    const hasPuertoMontt = Array.from(options).some(opt => opt.textContent.includes('Puerto Montt'));
+    expect(hasPuertoMontt).toBe(true);
   });
 
   it('muestra error si faltan campos obligatorios', async () => {
@@ -123,7 +164,7 @@ describe('FormSolicitud', () => {
       candidato_id: 1,
       analista_id: 1,
       usuario_id: 1,
-      cargo_postulado: 'Jefe de Centro',
+      cargo_postulado: '',
       unidad: 'CECO Planta Norte',
       ubicacion: 'Puerto Montt',
       observaciones: 'Observaciones de prueba',
@@ -161,7 +202,7 @@ describe('FormSolicitud', () => {
             candidato_id: 1,
             analista_id: 1,
             usuario_id: 1,
-            cargo_postulado: 'Jefe de Centro',
+            cargo_postulado: '',
             unidad: 'CECO Planta Norte',
             ubicacion: 'Puerto Montt',
             observaciones: 'Observaciones de prueba',
@@ -244,9 +285,8 @@ describe('FormSolicitud', () => {
     );
 
     await fillForm({
-      cargoPostulado: 'Test Cargo',
-      unidad: 'Test Unidad',
-      ubicacion: 'Test Ubicacion',
+      ceco: 'CECO Planta Sur',
+      ubicacion: 'Puerto Varas',
       observaciones: 'Test Obs',
     });
     await userEvent.click(screen.getByRole('button', { name: /Crear Solicitud/i }));
@@ -255,12 +295,11 @@ describe('FormSolicitud', () => {
       expect(mockOnSolicitudCreated).toHaveBeenCalled();
     });
 
-    // Verificar que los campos se limpiaron
+    // Verificar que los campos se limpiaron (selects vuelven a opción por defecto)
     expect(screen.getByLabelText(/Candidato \*/i).value).toBe('');
     expect(screen.getByLabelText(/Analista Asignado \*/i).value).toBe('');
-    expect(screen.getByPlaceholderText(/Jefe de Centro de Cultivo/i).value).toBe('');
-    expect(screen.getByPlaceholderText(/CECO Planta Norte/i).value).toBe('');
-    expect(screen.getByPlaceholderText(/Puerto Montt/i).value).toBe('');
-    expect(screen.getByPlaceholderText(/Notas adicionales/i).value).toBe('');
+    expect(screen.getByLabelText(/Unidad \/ CECO \*/i).value).toBe('');
+    expect(screen.getByLabelText(/Ubicación \*/i).value).toBe('');
+    expect(screen.getByPlaceholderText(/Motivo de la entrevista/i).value).toBe('');
   });
 });

@@ -85,7 +85,15 @@ export default function PostulacionPage() {
       // Upload CV to Google Drive if provided
       if (cvFile) {
         try {
-          await api.drive.uploadCandidateCV(data.id, cvFile);
+          const candidateData = {
+            id: data.id,
+            rut: cleanRUT(rut),
+            nombre: nombre.trim(),
+            email: email.trim(),
+            cargo: cargo.trim(),
+            familia_cargo: familiaCargo,
+          };
+          await api.drive.uploadCandidateCV(candidateData, cvFile);
         } catch (driveError) {
           console.warn('CV guardado localmente, error al subir a Drive:', driveError);
         }

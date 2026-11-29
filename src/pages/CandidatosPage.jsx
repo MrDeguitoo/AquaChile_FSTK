@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import FormCandidato from '../components/candidatos/FormCandidato';
-import TablaCandidatos from '../components/candidatos/TablaCandidatos';
+import TablaCandidatosEnEspera from '../components/candidatos/TablaCandidatosEnEspera';
+import TablaEntrevistados from '../components/candidatos/TablaEntrevistados';
+import api from '../api';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
@@ -39,10 +42,12 @@ function ErrorMessage({ message, onRetry }) {
 }
 
 export default function CandidatosPage() {
+  const { user } = useAuth();
   const [candidatos, setCandidatos] = useState([]);
   const [selectedCandidateForInterview, setSelectedCandidateForInterview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [cancelLoading, setCancelLoading] = useState(false);
 
   const fetchCandidatos = useCallback(async () => {
     setLoading(true);
@@ -51,7 +56,7 @@ export default function CandidatosPage() {
       const res = await fetch(`${API_BASE}/candidatos`);
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       const data = await res.json();
-      // Mapear campos de BD a formato esperado por TablaCandidatos
+      // Mapear campos de BD a formato esperado por las tablas
       const mapped = data.map(c => ({
         ...c,
         nombre: c.nombre,
@@ -59,6 +64,9 @@ export default function CandidatosPage() {
         cargo: c.cargo,
         familiaCargo: c.familia_cargo,
         cvAdjunto: c.cv_url,
+        drive_cv_file_id: c.drive_cv_file_id,
+        comentarios: c.comentarios,
+        fecha_reunion: c.fecha_reunion,
         estado: c.estado || 'Nuevo',
       }));
       setCandidatos(mapped);
@@ -75,8 +83,46 @@ export default function CandidatosPage() {
   }, [fetchCandidatos]);
 
   const handleCandidatoCreated = useCallback((nuevo) => {
-    setCandidatos(prev => [nuevo, ...prev]);
+    // Map server field names to component field names (same as fetchCandidatos)
+    const mapped = {
+      ...nuevo,
+      nombre: nuevo.nombre,
+      correo: nuevo.email,
+      cargo: nuevo.cargo,
+      familiaCargo: nuevo.familia_cargo,
+      cvAdjunto: nuevo.cv_url,
+      drive_cv_file_id: nuevo.drive_cv_file_id,
+      comentarios: nuevo.comentarios,
+      fecha_reunion: nuevo.fecha_reunion,
+      estado: nuevo.estado || 'Nuevo',
+    };
+    setCandidatos(prev => {
+      // If updating existing, replace it
+      const exists = prev.some(c => c.id === mapped.id);
+      if (exists) {
+        return prev.map(c => c.id === mapped.id ? mapped : c);
+      }
+      // Otherwise add to top
+      return [mapped, ...prev];
+    });
   }, []);
+
+  const handleCancelCandidate = useCallback(async (candidateId, reason) => {
+    setCancelLoading(true);
+    try {
+      const result = await api.candidates.cancel(candidateId, reason);
+      console.log('[DEBUG] Cancel result:', result);
+      // Refresh the list
+      await fetchCandidatos();
+      // Clear selection if the cancelled candidate was selected
+      setSelectedCandidateForInterview(null);
+    } catch (err) {
+      console.error('Error al cancelar entrevista:', err);
+      alert(`Error al cancelar: ${err.message}`);
+    } finally {
+      setCancelLoading(false);
+    }
+  }, [fetchCandidatos]);
 
   if (loading) {
     return (
@@ -99,12 +145,26 @@ export default function CandidatosPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-gray-800">Candidatos</h1>
-      <FormCandidato onCandidatoCreated={handleCandidatoCreated} />
-      <TablaCandidatos
-        candidatos={candidatos}
-        selectedCandidateId={selectedCandidateForInterview}
-        onSelectCandidate={setSelectedCandidateForInterview}
+      <FormCandidato
+        onCandidatoCreated={handleCandidatoCreated}
+        candidateToEdit={selectedCandidateForInterview}
+        onClearSelection={() => setSelectedCandidateForInterview(null)}
       />
+      <div className="space-y-6">
+        <TablaCandidatosEnEspera
+          candidatos={candidatos}
+          selectedCandidateId={selectedCandidateForInterview}
+          onSelectCandidate={setSelectedCandidateForInterview}
+          onCancelCandidate={handleCancelCandidate}
+          user={user}
+        />
+        <TablaEntrevistados
+          candidatos={candidatos}
+          selectedCandidateId={selectedCandidateForInterview}
+          onSelectCandidate={setSelectedCandidateForInterview}
+          user={user}
+        />
+      </div>
     </div>
   );
 }

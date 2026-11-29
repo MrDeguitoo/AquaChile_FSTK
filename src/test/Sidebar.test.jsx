@@ -3,11 +3,11 @@ import { BrowserRouter } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import { AuthContext } from '../context/AuthContext';
 
-const renderSidebar = (user, props = {}) => {
+const renderSidebar = (user) => {
   return render(
     <AuthContext.Provider value={{ user, login: vi.fn(), logout: vi.fn(), loading: false }}>
       <BrowserRouter>
-        <Sidebar mobileOpen={false} closeMobile={vi.fn()} {...props} />
+        <Sidebar />
       </BrowserRouter>
     </AuthContext.Provider>
   );
@@ -63,11 +63,12 @@ describe('Sidebar', () => {
     expect(solicitudesLink).toHaveAttribute('href', '/solicitudes');
   });
 
-  it('aplica clase mobile cuando mobileOpen es true', () => {
+  it('tiene clase hidden en móvil y md:block en desktop', () => {
     const user = { name: 'Test', email: 'test@aquachile.cl', role: 'analista' };
-    const { container } = renderSidebar(user, { mobileOpen: true });
+    const { container } = renderSidebar(user);
 
     const aside = container.querySelector('aside');
-    expect(aside).toHaveClass('block');
+    expect(aside).toHaveClass('hidden');
+    expect(aside).toHaveClass('md:block');
   });
 });
