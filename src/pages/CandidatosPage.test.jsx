@@ -5,23 +5,32 @@ import { AuthProvider } from '../context/AuthContext';
 import CandidatosPage from './CandidatosPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 import AppLayout from '../layouts/AppLayout';
+import LoginPage from './login';
 
-// Usuario de prueba para autenticación
-const mockUser = {
-  id: 1,
-  nombre: 'Analista de Reclutamiento',
-  email: 'analista@aquachile.cl',
-  rol: 'analista',
-};
+// Mock the useAuthStore to return authenticated user immediately
+vi.mock('../hooks/useAuthStore', () => ({
+  useAuthStore: vi.fn(() => ({
+    user: { id: 1, nombre: 'Analista de Reclutamiento', email: 'analista@aquachile.cl', rol: 'analista' },
+    token: 'mock-token',
+    loading: false,
+    init: vi.fn(),
+    login: vi.fn(),
+    logout: vi.fn(),
+    updateUser: vi.fn(),
+    hasRole: vi.fn((roles) => {
+      const userRoles = Array.isArray(roles) ? roles : [roles];
+      return userRoles.includes('analista');
+    }),
+    isAuthenticated: vi.fn(() => true),
+  })),
+}));
 
 const renderCandidatosPage = () => {
-  // Setear sesión en localStorage antes de renderizar
-  localStorage.setItem('aquachile_session', JSON.stringify(mockUser));
-
   return render(
     <MemoryRouter initialEntries={['/candidatos']}>
       <AuthProvider>
         <Routes>
+          <Route path="/login" element={<LoginPage />} />
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route path="/candidatos" element={<CandidatosPage />} />

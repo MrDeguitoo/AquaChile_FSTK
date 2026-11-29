@@ -11,7 +11,7 @@ export default function AppLayout() {
     <div className = "min-h-screen bg-gray-50 flex flex-col font-sans">
       <Navbar />
 
-    <div className = "md-hidden bg-white border-b px-4 py-2 flex justify-between items-center shadow-md">
+    <div className = "md:hidden bg-white border-b px-4 py-2 flex justify-between items-center shadow-md">
       <span className = "text-sm font-semibold text-gray-700">Menú de Navegación</span>
       <button
         onClick = { () => setMobileMenuOpen(!mobileMenuOpen) }
