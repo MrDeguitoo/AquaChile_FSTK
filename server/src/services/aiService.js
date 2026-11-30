@@ -72,10 +72,10 @@ export async function generarPreguntasEntrevista({ cargo, familia, unidad, canti
   // Validar y limitar cantidad
   const n = Math.min(Math.max(1, Math.floor(cantidad)), MAX_CANTIDAD);
 
-  // Recortar strings a 100 caracteres
-  const safeCargo = (cargo || '').slice(0, 100);
-  const safeFamilia = (familia || '').slice(0, 100);
-  const safeUnidad = (unidad || '').slice(0, 100);
+  // Recortar strings a 100 caracteres (convertir a string primero para manejar null/undefined/number)
+  const safeCargo = String(cargo || '').slice(0, 100);
+  const safeFamilia = String(familia || '').slice(0, 100);
+  const safeUnidad = String(unidad || '').slice(0, 100);
 
   // Construir mensaje de usuario (sin datos personales)
   const userPrompt = `Cargo: ${safeCargo}
