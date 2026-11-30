@@ -2,12 +2,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import Navbar from '../components/Navbar';
 import { AuthContext } from '../context/AuthContext';
 
-const mockUser = { nombre: 'Analista Test', email: 'analista@aquachile.cl', rol: 'analista' };
+const mockUser = { name: 'Analista Test', email: 'analista@aquachile.cl', role: 'analista' };
 const mockLogout = vi.fn();
 
 const renderNavbar = (user = mockUser, logout = mockLogout) => {
   return render(
-    <AuthContext.Provider value={{ user, logout, login: vi.fn(), loading: false, hasRole: vi.fn(), isAuthenticated: true }}>
+    <AuthContext.Provider value={{ user, logout, login: vi.fn(), loading: false }}>
       <Navbar />
     </AuthContext.Provider>
   );
@@ -49,10 +49,10 @@ describe('Navbar', () => {
     expect(logoutButton.querySelector('svg')).toBeInTheDocument();
   });
 
-  it('maneja usuario sin email (muestra rol)', () => {
+  it('maneja usuario sin email', () => {
     const userWithoutEmail = { ...mockUser, email: undefined };
     renderNavbar(userWithoutEmail);
 
-    expect(screen.getByText('analista')).toBeInTheDocument();
+    expect(screen.getByText('Usuario')).toBeInTheDocument();
   });
 });
