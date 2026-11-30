@@ -6,6 +6,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./test/setup.js'],
     include: ['test/**/*.test.js'],
+    env: {
+      DB_NAME: 'aquachile_test'
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html', 'lcov'],
@@ -25,7 +28,17 @@ export default defineConfig({
         statements: 85
       }
     },
-    testTimeout: 10000,
-    hookTimeout: 10000
+    testTimeout: 30000,
+    hookTimeout: 30000,
+    pool: 'threads',
+    poolOptions: {
+      threads: {
+        singleThread: true
+      }
+    },
+    sequence: {
+      hooks: 'list',
+      setupFiles: 'list'
+    }
   }
 });

@@ -65,7 +65,7 @@ app.use((req, res) => {
   res.status(404).json({ error: 'Endpoint no encontrado', path: req.originalUrl });
 });
 
-// Iniciar servidor
+// Iniciar servidor solo si se ejecuta directamente (no en tests)
 async function startServer() {
   try {
     // Verificar conexión a BD
@@ -83,6 +83,9 @@ async function startServer() {
   }
 }
 
-startServer();
+// Solo iniciar servidor si no es un módulo de test
+if (import.meta.url === `file://${process.argv[1]}`) {
+  startServer();
+}
 
 export default app;

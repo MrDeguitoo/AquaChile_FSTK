@@ -60,7 +60,7 @@ const handleMulterUpload = (req, res, next) => {
  *       401:
  *         description: No autenticado
  */
-router.get('/', authenticate, async (req, res) => {
+router.get('/', authenticate, requireRole('analista', 'admin'), async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM candidatos ORDER BY created_at DESC');
     res.json(result.rows);
@@ -185,10 +185,46 @@ router.put('/:id', authenticate, requireRole('analista', 'admin'), async (req, r
     const { id } = req.params;
     const { nombre, email, cargo, familia_cargo, estado } = req.body;
 
+    // Validar estado enum si se proporciona
+    const validEstados = ['Nuevo', 'En Proceso', 'Entrevistado', 'Contratado', 'Rechazado', 'Eliminado'];
+    if (estado !== undefined && !validEstados.includes(estado)) {
+      return res.status(400).json({ error: 'Estado inválido' });
+    }
+
+    // Build dynamic query to only update provided fields
+    const fields = [];
+    const values = [];
+    let paramIndex = 1;
+
+    if (nombre !== undefined) {
+      fields.push(`nombre = $${paramIndex++}`);
+      values.push(nombre);
+    }
+    if (email !== undefined) {
+      fields.push(`email = $${paramIndex++}`);
+      values.push(email);
+    }
+    if (cargo !== undefined) {
+      fields.push(`cargo = $${paramIndex++}`);
+      values.push(cargo);
+    }
+    if (familia_cargo !== undefined) {
+      fields.push(`familia_cargo = $${paramIndex++}`);
+      values.push(familia_cargo);
+    }
+    if (estado !== undefined) {
+      fields.push(`estado = $${paramIndex++}`);
+      values.push(estado);
+    }
+
+    if (fields.length === 0) {
+      return res.status(400).json({ error: 'No hay campos para actualizar' });
+    }
+
+    values.push(id);
     const result = await pool.query(
-      `UPDATE candidatos SET nombre = $1, email = $2, cargo = $3, familia_cargo = $4, estado = $5
-       WHERE id = $6 RETURNING *`,
-      [nombre, email, cargo, familia_cargo, estado, id]
+      `UPDATE candidatos SET ${fields.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
+      values
     );
 
     if (result.rows.length === 0) {
@@ -198,6 +234,13 @@ router.put('/:id', authenticate, requireRole('analista', 'admin'), async (req, r
     res.json(result.rows[0]);
   } catch (err) {
     console.error('Error actualizando candidato:', err);
+    if (err.code === '23505') {
+      const field = err.constraint?.includes('rut') ? 'RUT' : 'email';
+      return res.status(409).json({ error: `El ${field} ya está registrado` });
+    }
+    if (err.code === '23502') {
+      return res.status(400).json({ error: 'Campo obligatorio no puede ser nulo' });
+    }
     res.status(500).json({ error: 'Error interno' });
   }
 });

@@ -27,8 +27,8 @@ afterAll(async () => {
   console.log('✅ Test DB disconnected');
 });
 
-beforeEach(async () => {
-  // Limpiar tablas en orden inverso de FK
+// Función para limpiar BD - exportada para uso manual en tests
+export async function cleanDatabase() {
   const tables = [
     'evaluaciones',
     'solicitudes',
@@ -41,14 +41,22 @@ beforeEach(async () => {
   for (const table of tables) {
     await testPool.query(`TRUNCATE TABLE ${table} RESTART IDENTITY CASCADE`);
   }
-});
+  // Debug: verificar conteo
+  const count = await testPool.query('SELECT COUNT(*) FROM ofertas');
+  console.error(`[CLEAN] ofertas count after truncate: ${count.rows[0].count}`);
+}
 
-// Mock de console para tests limpios
+// beforeEach automático DESHABILITADO - cada test file llama cleanDatabase() explícitamente
+// beforeEach(async () => {
+//   await cleanDatabase();
+// });
+
+// Mock de console para tests limpios (solo log/warn, NO error para ver fallos)
 const originalConsole = { ...console };
 beforeAll(() => {
   console.log = vi.fn();
-  console.error = vi.fn();
   console.warn = vi.fn();
+  // console.error se mantiene para ver errores reales
 });
 
 afterAll(() => {

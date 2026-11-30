@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2, AlertCircle, CheckCircle, FileText, X, ArrowLeft, Paperclip, Eye } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle, FileText, X, ArrowLeft, Paperclip, Eye, Clock, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 
 const EXTENSIONES_CV = ['pdf', 'doc', 'docx'];
@@ -402,6 +402,7 @@ export default function PostulacionPage() {
             <div className="flex items-center space-x-3">
               <input
                 id="cv-file"
+                data-testid="cv-file-input"
                 key={fileInputKey}
                 type="file"
                 accept=".pdf,.doc,.docx"
