@@ -1,6 +1,6 @@
 import React from 'react';
 import { cleanup } from '@testing-library/react';
-import { afterEach, vi, beforeEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
 // Hacer React disponible globalmente para JSX runtime automático
@@ -23,14 +23,15 @@ Object.defineProperty(global, 'localStorage', {
   writable: true,
 });
 
-// Mock global de fetch con respuesta por defecto vacía
-const createFetchMock = () => {
-  const mock = vi.fn();
-  mock.mockResolvedValue({ ok: true, json: async () => [] });
-  return mock;
-};
+// Limpiar después de cada test
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  localStorageMock.clear();
+});
 
-global.fetch = createFetchMock();
+// Mock global de fetch
+global.fetch = vi.fn();
 
 // Mock de ResizeObserver (necesario para algunos componentes)
 global.ResizeObserver = vi.fn().mockImplementation(() => ({
@@ -38,16 +39,3 @@ global.ResizeObserver = vi.fn().mockImplementation(() => ({
   unobserve: vi.fn(),
   disconnect: vi.fn(),
 }));
-
-// Limpiar después de cada test
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-  localStorageMock.clear();
-  // Reset fetch to default
-  global.fetch = createFetchMock();
-});
-
-beforeEach(() => {
-  // Reset mock store state
-});

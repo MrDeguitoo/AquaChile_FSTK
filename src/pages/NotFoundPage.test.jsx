@@ -5,25 +5,18 @@ import NotFoundPage from './NotFoundPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 import AppLayout from '../layouts/AppLayout';
 
-// Mock the useAuthStore to return authenticated user immediately
-vi.mock('../hooks/useAuthStore', () => ({
-  useAuthStore: vi.fn(() => ({
-    user: { id: 1, nombre: 'Analista de Reclutamiento', email: 'analista@aquachile.cl', rol: 'analista' },
-    token: 'mock-token',
-    loading: false,
-    init: vi.fn(),
-    login: vi.fn(),
-    logout: vi.fn(),
-    updateUser: vi.fn(),
-    hasRole: vi.fn((roles) => {
-      const userRoles = Array.isArray(roles) ? roles : [roles];
-      return userRoles.includes('analista');
-    }),
-    isAuthenticated: vi.fn(() => true),
-  })),
-}));
+// Usuario de prueba para autenticación
+const mockUser = {
+  id: 1,
+  nombre: 'Analista de Reclutamiento',
+  email: 'analista@aquachile.cl',
+  rol: 'analista',
+};
 
 const renderNotFoundPage = () => {
+  // Setear sesión en localStorage antes de renderizar
+  localStorage.setItem('aquachile_session', JSON.stringify(mockUser));
+
   return render(
     <MemoryRouter initialEntries={['/ruta-inexistente']}>
       <AuthProvider>

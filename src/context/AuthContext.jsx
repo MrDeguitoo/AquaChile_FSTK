@@ -1,68 +1,37 @@
-import { createContext, useContext, useEffect } from 'react';
-import { useAuthStore } from '../hooks/useAuthStore';
-import { api } from '../api';
+import { createContext, useContext, useState, useEffect } from 'react';
 
 export const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
-  const { user, token, loading, init, login, logout, updateUser, hasRole, isAuthenticated } = useAuthStore();
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  // Inicializar API con token guardado al montar
   useEffect(() => {
-    init();
-    // init() ya maneja la inicialización del token en useAuthStore
-  }, [init]);
-
-  // Login real contra API
-  const loginWithApi = async (email, password) => {
     try {
-      const response = await api.login(email, password);
-      const { token, refreshToken, user } = response;
-      login(user, token, refreshToken);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  };
-
-  // Logout real contra API
-  const logoutWithApi = async () => {
-    try {
-      await api.logout();
-    } catch (err) {
-      console.warn('Error en logout API:', err);
+      const savedUser = localStorage.getItem('aquachile_session');
+      if (savedUser) {
+        setUser(JSON.parse(savedUser));
+      }
+    } catch (e) {
+      console.error('Sesión corrupta, limpiando localStorage:', e);
+      localStorage.removeItem('aquachile_session');
     } finally {
-      logout();
+      setLoading(false);
     }
+  }, []);
+
+  const login = (userData) => {
+    setUser(userData);
+    localStorage.setItem('aquachile_session', JSON.stringify(userData));
   };
 
-  // Obtener usuario actual (refresh)
-  const refreshUser = async () => {
-    try {
-      const userData = await api.getMe();
-      updateUser(userData);
-      return userData;
-    } catch (err) {
-      console.error('Error refrescando usuario:', err);
-      logout();
-      return null;
-    }
-  };
-
-  const value = {
-    user,
-    token,
-    loading,
-    login: loginWithApi,
-    logout: logoutWithApi,
-    refreshUser,
-    updateUser,
-    hasRole,
-    isAuthenticated: isAuthenticated()
+  const logout = () => {
+    setUser(null);
+    localStorage.removeItem('aquachile_session');
   };
 
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider value={{ user, login, logout, loading }}>
       {!loading && children}
     </AuthContext.Provider>
   );

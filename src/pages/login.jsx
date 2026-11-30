@@ -1,19 +1,15 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { LogIn, AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react';
+import { LogIn, AlertCircle, Loader2 } from 'lucide-react';
 
-// Emails permitidos para demo (en producción validar contra BD)
-const DEMO_USERS = {
-  'analista@aquachile.cl': { role: 'analista', name: 'Analista de Reclutamiento' },
-  'psicologo@aquachile.cl': { role: 'evaluador', name: 'Psicólogo Evaluador' },
-  'admin@aquachile.cl': { role: 'admin', name: 'Administrador Sistema' }
-};
+// Regex estricta para emails @aquachile.cl
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@aquachile\.cl$/;
 
 export default function LoginPage() {
+  const [role, setRole] = useState('analista');
   const [email, setEmail] = useState('analista@aquachile.cl');
   const [password, setPassword] = useState('123456');
-  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -26,35 +22,21 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const result = await login(email.trim(), password);
+      await new Promise((resolve) => setTimeout(resolve, 600));
 
-      if (result.success) {
-        navigate('/');
-      } else {
-        setErrorMessage(result.error || 'Credenciales inválidas');
+      if (!EMAIL_REGEX.test(email)) {
+        throw new Error('Debe utilizar un correo corporativo institucional (@aquachile.cl)');
       }
+
+      login({
+        email,
+        role,
+        name: role === 'analista' ? 'Analista de Reclutamiento' : 'Psicólogo Evaluador',
+      });
+
+      navigate('/');
     } catch (err) {
       setErrorMessage(err.message || 'Error al iniciar sesión');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleDemoLogin = async (demoEmail) => {
-    setEmail(demoEmail);
-    setPassword('123456');
-    setErrorMessage('');
-    setIsSubmitting(true);
-
-    try {
-      const result = await login(demoEmail, '123456');
-      if (result.success) {
-        navigate('/');
-      } else {
-        setErrorMessage(result.error);
-      }
-    } catch (err) {
-      setErrorMessage(err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -77,38 +59,41 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Perfil de Acceso</label>
+            <select
+              value={role}
+              onChange={(e) => {
+                const newRole = e.target.value;
+                setRole(newRole);
+                setEmail(newRole === 'analista' ? 'analista@aquachile.cl' : 'psicologo@aquachile.cl');
+              }}
+              className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="analista">Analista de Reclutamiento</option>
+              <option value="evaluador">Profesional Evaluador (Psicólogo/a)</option>
+            </select>
+          </div>
+
+          <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Correo Electrónico</label>
-            <div className="relative">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 pr-10"
-                required
-                placeholder="usuario@aquachile.cl"
-              />
-            </div>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+              required
+            />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Contraseña</label>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 pr-10"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              >
-                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
-            </div>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+              required
+            />
           </div>
 
           <button
@@ -129,25 +114,6 @@ export default function LoginPage() {
             )}
           </button>
         </form>
-
-        {/* Demo Accounts */}
-        <div className="mt-6 pt-4 border-t border-gray-100">
-          <p className="text-xs text-gray-500 text-center mb-3">Cuentas de demostración (contraseña: 123456)</p>
-          <div className="grid grid-cols-3 gap-2">
-            {Object.entries(DEMO_USERS).map(([demoEmail, info]) => (
-              <button
-                key={demoEmail}
-                type="button"
-                onClick={() => handleDemoLogin(demoEmail)}
-                disabled={isSubmitting}
-                className="px-3 py-2 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-medium rounded-lg transition-colors disabled:opacity-60"
-                title={info.name}
-              >
-                {info.role === 'admin' ? '👑' : info.role === 'analista' ? '👔' : '🧠'} {info.role}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );
