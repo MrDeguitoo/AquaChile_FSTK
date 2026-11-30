@@ -1,3 +1,5 @@
+import pg from 'pg';
+import { createApp } from './app.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -11,14 +13,17 @@ import { existsSync, mkdirSync, writeFileSync } from 'fs';
 
 const { Pool } = pg;
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Service modules will be loaded dynamically after dotenv.config()
-// We'll initialize them lazily when first needed
+const pool = new Pool({
+  user: process.env.DB_USER || 'postgres',
+  host: process.env.DB_HOST || 'localhost',
+  database: process.env.DB_NAME || 'aquachile_db',
+  password: process.env.DB_PASSWORD || 'aquachile_secure_pass',
+  port: process.env.DB_PORT || 5432,
+});
+
+const app = createApp(pool);
 let emailService, calendarService, driveService;
 
 async function loadServices() {
@@ -30,18 +35,14 @@ async function loadServices() {
   return { emailService, calendarService, driveService };
 }
 
-// Ensure uploads directory exists
 const uploadsDir = join(__dirname, '..', 'uploads');
 if (!existsSync(uploadsDir)) {
   mkdirSync(uploadsDir, { recursive: true });
 }
-
-// Middleware
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(uploadsDir));
 
-// express-fileupload middleware
 app.use(fileUpload({
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
   abortOnLimit: true,
@@ -50,7 +51,6 @@ app.use(fileUpload({
   preserveExtension: true,
 }));
 
-// Helper para extraer mensaje de error (incluye AggregateError de pg-pool)
 function getErrorMessage(error) {
   if (!error) return 'Error desconocido';
   if (error.message) return error.message;
@@ -60,7 +60,6 @@ function getErrorMessage(error) {
   return error.toString();
 }
 
-// Helper para validar y guardar archivo CV
 function saveCVFile(file) {
   const allowedTypes = ['.pdf', '.doc', '.docx'];
   const ext = extname(file.name).toLowerCase();
@@ -83,9 +82,7 @@ const pool = new Pool({
   port: process.env.DB_PORT || 5432,
 });
 
-// Middleware para manejar errores de express-fileupload
 app.use((err, req, res, next) => {
-  // express-fileupload errors
   if (err.name === 'FileUploadError') {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({ error: 'Archivo demasiado grande. Máximo 5 MB' });
@@ -147,8 +144,6 @@ app.post('/api/candidatos', async (req, res) => {
     if (!rut || !rut.trim()) {
       return res.status(400).json({ error: 'El RUT es obligatorio' });
     }
-
-    // Handle file upload
     let cv_adjunto = null;
     if (req.files && req.files.cv) {
       const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
@@ -213,7 +208,6 @@ app.put('/api/candidatos/:id', async (req, res) => {
       }
     }
 
-    // Build dynamic query based on what's provided
     const updates = [];
     const values = [];
     let paramIndex = 1;
@@ -255,7 +249,7 @@ app.put('/api/candidatos/:id', async (req, res) => {
       return res.status(400).json({ error: 'No hay campos para actualizar' });
     }
 
-    values.push(id); // for WHERE clause
+    values.push(id); 
 
     const result = await pool.query(
       `UPDATE candidatos SET ${updates.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
@@ -287,7 +281,6 @@ app.post('/api/candidatos/:id/cancel', async (req, res) => {
       return res.status(400).json({ error: 'La razón de cancelación es obligatoria' });
     }
 
-    // Get candidate info before updating
     const candidateResult = await pool.query(
       'SELECT * FROM candidatos WHERE id = $1',
       [id]
@@ -299,7 +292,6 @@ app.post('/api/candidatos/:id/cancel', async (req, res) => {
 
     const candidate = candidateResult.rows[0];
 
-    // Update candidate: clear interview date and add cancellation reason to comments
     const cancellationNote = `\n\n[CANCELADO - ${new Date().toLocaleString('es-CL')}]: ${reason.trim()}`;
     const updatedComments = (candidate.comentarios || '') + cancellationNote;
 
@@ -311,7 +303,6 @@ app.post('/api/candidatos/:id/cancel', async (req, res) => {
       [updatedComments, id]
     );
 
-    // Send cancellation email to candidate
     try {
       const { emailService } = await loadServices();
       await emailService.send({
@@ -335,10 +326,8 @@ app.post('/api/candidatos/:id/cancel', async (req, res) => {
       console.log('[DEBUG] Cancellation email sent to:', candidate.email);
     } catch (emailError) {
       console.error('[ERROR] Failed to send cancellation email:', emailError);
-      // Don't fail the request if email fails
     }
 
-    // Delete Google Calendar event if exists
     if (candidate.calendar_event_id) {
       try {
         const { calendarService } = await loadServices();
@@ -346,7 +335,6 @@ app.post('/api/candidatos/:id/cancel', async (req, res) => {
         console.log('[DEBUG] Calendar event deleted:', candidate.calendar_event_id);
       } catch (calendarError) {
         console.error('[ERROR] Failed to delete calendar event:', calendarError);
-        // Don't fail the request if calendar deletion fails
       }
     }
 
@@ -597,7 +585,7 @@ app.post('/api/email/evaluation-scheduled', async (req, res) => {
 // GOOGLE CALENDAR ENDPOINTS
 // ============================================
 
-// POST /api/calendar/events - Create calendar event
+// POST /api/calendar/events
 app.post('/api/calendar/events', async (req, res) => {
   try {
     await loadServices();
@@ -628,7 +616,7 @@ app.post('/api/calendar/events', async (req, res) => {
   }
 });
 
-// POST /api/calendar/evaluation - Create evaluation event from solicitud data
+// POST /api/calendar/evaluation
 app.post('/api/calendar/evaluation', async (req, res) => {
   try {
     await loadServices();
@@ -658,7 +646,7 @@ app.post('/api/calendar/evaluation', async (req, res) => {
   }
 });
 
-// GET /api/calendar/events - List upcoming events
+// GET /api/calendar/events
 app.get('/api/calendar/events', async (req, res) => {
   try {
     await loadServices();
@@ -682,7 +670,7 @@ app.get('/api/calendar/events', async (req, res) => {
   }
 });
 
-// GET /api/calendar/events/:id - Get specific event
+// GET /api/calendar/events/:id
 app.get('/api/calendar/events/:id', async (req, res) => {
   try {
     await loadServices();
@@ -702,7 +690,7 @@ app.get('/api/calendar/events/:id', async (req, res) => {
   }
 });
 
-// PUT /api/calendar/events/:id - Update event
+// PUT /api/calendar/events/:id
 app.put('/api/calendar/events/:id', async (req, res) => {
   try {
     await loadServices();
@@ -722,7 +710,7 @@ app.put('/api/calendar/events/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/calendar/events/:id - Delete event
+// DELETE /api/calendar/events/:id
 app.delete('/api/calendar/events/:id', async (req, res) => {
   try {
     await loadServices();
@@ -746,7 +734,7 @@ app.delete('/api/calendar/events/:id', async (req, res) => {
 // GOOGLE DRIVE ENDPOINTS
 // ============================================
 
-// POST /api/drive/upload - Upload file to Drive
+// POST /api/drive/upload
 app.post('/api/drive/upload', async (req, res) => {
   try {
     await loadServices();
@@ -775,12 +763,11 @@ app.post('/api/drive/upload', async (req, res) => {
   }
 });
 
-// POST /api/drive/candidate-cv - Upload candidate CV to Drive
+// POST /api/drive/candidate-cv
 app.post('/api/drive/candidate-cv', async (req, res) => {
   try {
     await loadServices();
 
-    // DEBUG: Log what we're receiving
     console.log('[DEBUG index.js] /drive/candidate-cv received:');
     console.log('[DEBUG index.js] req.body:', req.body);
     console.log('[DEBUG index.js] req.files:', req.files ? Object.keys(req.files) : 'none');
@@ -809,7 +796,6 @@ app.post('/api/drive/candidate-cv', async (req, res) => {
     const result = await driveService.uploadCandidateCV(cvFile, candidatoData);
 
     if (result.success) {
-      // Update candidate record with Drive file ID
       if (result.file && result.file.id) {
         await pool.query(
           'UPDATE candidatos SET drive_cv_file_id = $1 WHERE id = $2',
@@ -826,7 +812,7 @@ app.post('/api/drive/candidate-cv', async (req, res) => {
   }
 });
 
-// GET /api/drive/files/:id - Get file info/link
+// GET /api/drive/files/:id
 app.get('/api/drive/files/:id', async (req, res) => {
   try {
     await loadServices();
@@ -846,7 +832,7 @@ app.get('/api/drive/files/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/drive/files/:id - Delete file
+// DELETE /api/drive/files/:id
 app.delete('/api/drive/files/:id', async (req, res) => {
   try {
     await loadServices();
@@ -865,7 +851,7 @@ app.delete('/api/drive/files/:id', async (req, res) => {
   }
 });
 
-// POST /api/drive/folders - Create folder
+// POST /api/drive/folders
 app.post('/api/drive/folders', async (req, res) => {
   try {
     await loadServices();
@@ -888,7 +874,7 @@ app.post('/api/drive/folders', async (req, res) => {
   }
 });
 
-// GET /api/drive/folders/:id/files - List files in folder
+// GET /api/drive/folders/:id/files
 app.get('/api/drive/folders/:id/files', async (req, res) => {
   try {
     await loadServices();
@@ -908,7 +894,7 @@ app.get('/api/drive/folders/:id/files', async (req, res) => {
   }
 });
 
-// Health check
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });

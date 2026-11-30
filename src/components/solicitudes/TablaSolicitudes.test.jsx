@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TablaSolicitudes, { EstadoBadge, EstadoSelect } from './TablaSolicitudes';
 
@@ -229,6 +229,65 @@ describe('TablaSolicitudes', () => {
       expect(options[index].value).toBe(estado);
       expect(options[index].textContent).toBe(estado);
     });
+  });
+
+  it('muestra botón IA en cada fila y al hacer clic abre modal llamando a fetch con solicitud_id', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        preguntas: [{ categoria: 'conductual', pregunta: 'Test', objetivo: 'Objetivo' }],
+        criterios: ['Test'],
+        advertencia: 'Test',
+        modelo: 'llama3.2:3b',
+        requiere_revision_humana: true,
+        generado_en: '2026-11-29T00:00:00.000Z'
+      })
+    });
+
+    const user = userEvent.setup();
+    render(
+      <TablaSolicitudes
+        solicitudes={solicitudesPrueba}
+        candidatos={candidatosPrueba}
+        onEstadoChange={mockOnEstadoChange}
+      />
+    );
+
+    // Verificar que hay 3 botones IA (uno por fila)
+    const botonesIA = screen.getAllByLabelText(/Generar preguntas IA para solicitud \d+/);
+    expect(botonesIA).toHaveLength(3);
+
+    // Hacer clic en el botón de la primera solicitud (id=1)
+    await user.click(botonesIA[0]);
+
+    // Verificar que se abrió el modal (PreguntasIA se renderiza)
+    await waitFor(() => {
+      expect(screen.getByText('Preguntas sugeridas por IA')).toBeInTheDocument();
+    });
+
+    // Verificar que fetch se llamó con el solicitud_id correcto
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toContain('/api/ia/preguntas-entrevista');
+    const body = JSON.parse(options.body);
+    expect(body).toEqual({ solicitud_id: 1 });
+
+    // Cerrar modal
+    await user.click(screen.getByLabelText('Cerrar panel'));
+
+    // Hacer clic en el botón de la segunda solicitud (id=2)
+    const botonesIA2 = screen.getAllByLabelText(/Generar preguntas IA para solicitud \d+/);
+    await user.click(botonesIA2[1]); // Ahora el índice 1 corresponde a la solicitud id=2
+
+    await waitFor(() => {
+      expect(screen.getByText('Preguntas sugeridas por IA')).toBeInTheDocument();
+    });
+
+    // Verificar que fetch se llamó con solicitud_id: 2
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    const [, options2] = global.fetch.mock.calls[1];
+    const body2 = JSON.parse(options2.body);
+    expect(body2).toEqual({ solicitud_id: 2 });
   });
 });
 

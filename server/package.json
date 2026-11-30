@@ -6,12 +6,20 @@
   "type": "module",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "vitest run --coverage"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.11.3"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
     "express-fileupload": "^1.6.0",
     "googleapis": "^144.0.0",
     "pg": "^8.11.3",
