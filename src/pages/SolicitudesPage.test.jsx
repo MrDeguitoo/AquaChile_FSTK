@@ -88,12 +88,18 @@ describe('SolicitudesPage', () => {
     });
 
     // Verificar campos que TablaSolicitudes realmente renderiza
+    // Usar getAllByText y tomar el último (el de la tabla, no el del formulario)
     await waitFor(() => {
-      expect(screen.getByText('CECO Planta Norte')).toBeInTheDocument();
+      const cecoElements = screen.getAllByText('CECO Planta Norte');
+      expect(cecoElements.length).toBeGreaterThanOrEqual(1);
+      // El último debería ser el de la tabla (el formulario está arriba)
+      expect(cecoElements[cecoElements.length - 1]).toBeInTheDocument();
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Puerto Montt')).toBeInTheDocument();
+      const ubicacionElements = screen.getAllByText('Puerto Montt');
+      expect(ubicacionElements.length).toBeGreaterThanOrEqual(1);
+      expect(ubicacionElements[ubicacionElements.length - 1]).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -151,7 +157,7 @@ describe('SolicitudesPage', () => {
     renderSolicitudesPage();
 
     await waitFor(() => {
-      expect(screen.getByText('Crear Nueva Solicitud')).toBeInTheDocument();
+      expect(screen.getByText('Crear Nueva Solicitud de Entrevista')).toBeInTheDocument();
     });
 
     // Usar getByRole o query más específica para evitar conflictos con sidebar
@@ -159,7 +165,9 @@ describe('SolicitudesPage', () => {
     // Analista Asignado aparece en el formulario y en el sidebar - usar getAllByLabelText
     const analistaLabels = screen.getAllByLabelText(/Analista Asignado \*/i);
     expect(analistaLabels.length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByPlaceholderText(/Jefe de Centro de Cultivo/i)).toBeInTheDocument();
+    // El formulario ahora usa dropdowns para CECO y Ubicación
+    expect(screen.getByLabelText(/Unidad \/ CECO \*/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ubicación \*/i)).toBeInTheDocument();
   });
 
   it('agrega nueva solicitud a la lista tras creación exitosa', async () => {
@@ -187,7 +195,7 @@ describe('SolicitudesPage', () => {
     renderSolicitudesPage();
 
     await waitFor(() => {
-      expect(screen.getByText('Crear Nueva Solicitud')).toBeInTheDocument();
+      expect(screen.getByText('Crear Nueva Solicitud de Entrevista')).toBeInTheDocument();
     });
 
     expect(screen.getByRole('button', { name: /Crear Solicitud/i })).toBeInTheDocument();
