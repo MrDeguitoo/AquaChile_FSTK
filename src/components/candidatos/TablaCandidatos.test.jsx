@@ -42,7 +42,7 @@ describe('TablaCandidatos', () => {
     expect(screen.getByText('Total: 2')).toBeInTheDocument();
   });
 
-  it('invoca onSelectCandidate con el id al hacer clic en Seleccionar para Entrevista', async () => {
+  it('invoca onSelectCandidate con el objeto completo del candidato al hacer clic en Seleccionar para Entrevista', async () => {
     const user = userEvent.setup();
     render(
       <TablaCandidatos
@@ -55,10 +55,16 @@ describe('TablaCandidatos', () => {
     await user.click(screen.getByLabelText(/Seleccionar para Entrevista a Juan Pérez/i));
 
     expect(mockOnSelectCandidate).toHaveBeenCalledTimes(1);
-    expect(mockOnSelectCandidate).toHaveBeenCalledWith(1);
+    expect(mockOnSelectCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 1,
+        nombre: 'Juan Pérez',
+        correo: 'juan@aquachile.cl',
+      })
+    );
   });
 
-  it('marca como Seleccionado solo al candidato elegido', () => {
+  it('marca como Deseleccionar solo al candidato elegido', () => {
     render(
       <TablaCandidatos
         candidatos={candidatosPrueba}
@@ -67,7 +73,7 @@ describe('TablaCandidatos', () => {
       />
     );
 
-    expect(screen.getAllByText('Seleccionado')).toHaveLength(1);
+    expect(screen.getAllByText('Deseleccionar')).toHaveLength(1);
     expect(screen.getAllByText('Seleccionar')).toHaveLength(1);
   });
 

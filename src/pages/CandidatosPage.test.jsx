@@ -54,6 +54,14 @@ describe('CandidatosPage', () => {
   });
 
   it('carga y muestra candidatos desde la API', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(10, 0, 0, 0);
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(10, 0, 0, 0);
+
     const mockCandidatos = [
       {
         id: 1,
@@ -63,6 +71,9 @@ describe('CandidatosPage', () => {
         cargo: 'Jefe de Centro de Cultivo',
         familia_cargo: 'Operaciones',
         cv_url: null,
+        drive_cv_file_id: null,
+        comentarios: 'Comentario de prueba',
+        fecha_reunion: tomorrow.toISOString(),
         estado: 'Nuevo',
       },
       {
@@ -73,6 +84,9 @@ describe('CandidatosPage', () => {
         cargo: 'Supervisora de Calidad Planta',
         familia_cargo: 'Calidad',
         cv_url: 'cv-123.pdf',
+        drive_cv_file_id: null,
+        comentarios: '',
+        fecha_reunion: yesterday.toISOString(), // Past date -> Entrevistados
         estado: 'En Proceso',
       },
     ];
@@ -90,6 +104,14 @@ describe('CandidatosPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Camila Silva')).toBeInTheDocument();
+    });
+
+    // Check that both tables render
+    await waitFor(() => {
+      expect(screen.getByText(/Candidatos en Espera/)).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Entrevistados/)).toBeInTheDocument();
     });
 
     expect(global.fetch).toHaveBeenCalledWith('/api/candidatos');
@@ -141,14 +163,18 @@ describe('CandidatosPage', () => {
     renderCandidatosPage();
 
     await waitFor(() => {
-      expect(screen.getByText('Registrar Nuevo Candidato')).toBeInTheDocument();
+      expect(screen.getByText('Registrar Nueva Entrevista')).toBeInTheDocument();
     });
 
     // Verificar que el botón de guardar está presente
-    expect(screen.getByRole('button', { name: /Guardar Candidato/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar Entrevista/i })).toBeInTheDocument();
   });
 
   it('agrega nuevo candidato a la lista tras creación exitosa', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(10, 0, 0, 0);
+
     const initialCandidatos = [
       {
         id: 1,
@@ -158,6 +184,9 @@ describe('CandidatosPage', () => {
         cargo: 'Jefe de Centro de Cultivo',
         familia_cargo: 'Operaciones',
         cv_url: null,
+        drive_cv_file_id: null,
+        comentarios: '',
+        fecha_reunion: tomorrow.toISOString(),
         estado: 'Nuevo',
       },
     ];
@@ -170,6 +199,9 @@ describe('CandidatosPage', () => {
       cargo: 'Operario',
       familia_cargo: 'Operaciones',
       cv_url: null,
+      drive_cv_file_id: null,
+      comentarios: '',
+      fecha_reunion: tomorrow.toISOString(),
       estado: 'Nuevo',
     };
 
@@ -185,6 +217,6 @@ describe('CandidatosPage', () => {
 
     // El formulario se renderiza, pero simular el envío completo es complejo
     // Verificar que el callback se conecta
-    expect(screen.getByRole('button', { name: /Guardar Candidato/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar Entrevista/i })).toBeInTheDocument();
   });
 });
