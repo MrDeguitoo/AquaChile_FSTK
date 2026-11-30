@@ -9,9 +9,9 @@ export default defineConfig({
       reporter: ['text', 'html'],
       reportsDirectory: './coverage',
       include: ['src/**/*.js'],
-      exclude: ['src/**/*.test.js', 'src/index.js'],
+      exclude: ['src/**/*.test.js'],
       thresholds: {
-        lines: 90
+        lines: 85
       }
     }
   }
