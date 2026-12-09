@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calendar, XCircle, Eye, MoreVertical } from 'lucide-react';
+import { Calendar, XCircle, Eye, Trash2 } from 'lucide-react';
 import CancelModal from './CancelModal';
 
 export default function TablaCandidatosEnEspera({
@@ -7,6 +7,7 @@ export default function TablaCandidatosEnEspera({
   selectedCandidateId,
   onSelectCandidate,
   onCancelCandidate,
+  onDeleteCandidate,
   user,
 }) {
   const [cancelCandidate, setCancelCandidate] = useState(null);
@@ -23,9 +24,11 @@ export default function TablaCandidatosEnEspera({
   };
 
   const now = new Date();
-  const candidatosConEntrevista = candidatos.filter(c => {
-    if (!c.fecha_reunion) return false;
-    return new Date(c.fecha_reunion) >= now; // Solo fechas futuras o actuales
+  // Candidatos en espera: los que NO tienen fecha de entrevista (pendientes de agendar)
+  // O los que tienen una fecha futura (ya agendados pero pendientes de realizar)
+  const candidatosEnEspera = candidatos.filter(c => {
+    if (!c.fecha_reunion) return true; // Sin fecha = en espera de ser agendado
+    return new Date(c.fecha_reunion) >= now; // Fecha futura = agendado pero pendiente
   });
 
   return (
@@ -33,10 +36,10 @@ export default function TablaCandidatosEnEspera({
       <div className="p-4 border-b border-gray-100 flex justify-between items-center">
         <h3 className="font-semibold text-gray-800 flex items-center space-x-2">
           <Calendar className="w-5 h-5 text-blue-600" />
-          <span>Candidatos en Espera ({candidatosConEntrevista.length})</span>
+          <span>Candidatos en Espera ({candidatosEnEspera.length})</span>
         </h3>
         <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-medium">
-          Con entrevista agendada
+          Pendientes de entrevista
         </span>
       </div>
 
@@ -55,14 +58,14 @@ export default function TablaCandidatosEnEspera({
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {candidatosConEntrevista.length === 0 && (
+            {candidatosEnEspera.length === 0 && (
               <tr>
                 <td colSpan={8} className="p-6 text-center text-gray-400">
-                  No hay candidatos con entrevista agendada.
+                  No hay candidatos en espera de entrevista.
                 </td>
               </tr>
             )}
-            {candidatosConEntrevista.map((cand, index) => {
+            {candidatosEnEspera.map((cand, index) => {
               const isSelected = selectedCandidateId === cand.id;
               const isEvenRow = index % 2 === 0;
               const hasComments = cand.comentarios && cand.comentarios.trim().length > 0;
@@ -102,16 +105,23 @@ export default function TablaCandidatosEnEspera({
                     )}
                   </td>
                   <td className="p-3.5">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                      <Calendar className="w-3.5 h-3.5 mr-1.5" />
-                      {cand.fecha_reunion ? new Date(cand.fecha_reunion).toLocaleString('es-CL', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      }) : '—'}
-                    </span>
+                    {cand.fecha_reunion ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                        <Calendar className="w-3.5 h-3.5 mr-1.5" />
+                        {new Date(cand.fecha_reunion).toLocaleString('es-CL', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                        <Calendar className="w-3.5 h-3.5 mr-1.5" />
+                        Sin agendar
+                      </span>
+                    )}
                   </td>
                   <td className="p-3.5 text-center">
                     {hasComments ? (
@@ -148,17 +158,31 @@ export default function TablaCandidatosEnEspera({
                       >
                         <span>{isSelected ? 'Deseleccionar' : 'Editar'}</span>
                       </button>
+                      {cand.fecha_reunion && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCancelClick(cand);
+                          }}
+                          aria-label={`Cancelar entrevista de ${cand.nombre}`}
+                          className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          title="Cancelar entrevista"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleCancelClick(cand);
+                          onDeleteCandidate?.(cand);
                         }}
-                        aria-label={`Cancelar entrevista de ${cand.nombre}`}
+                        aria-label={`Eliminar a ${cand.nombre}`}
                         className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        title="Cancelar entrevista"
+                        title="Eliminar candidato"
                       >
-                        <XCircle className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </td>

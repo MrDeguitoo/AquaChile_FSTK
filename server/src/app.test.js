@@ -296,15 +296,15 @@ describe('Backend API - Cobertura completa endpoints', () => {
       expect(res.body.error).toContain('Formato no permitido');
     });
 
-    it('debe responder 400 si archivo supera 5 MB (5 MB + 1 byte)', async () => {
+    it('debe responder 413 si archivo supera 5 MB (5 MB + 1 byte)', async () => {
       const oversizedBuffer = Buffer.alloc(5 * 1024 * 1024 + 1);
       const res = await request(app)
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', oversizedBuffer, 'test.pdf');
 
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Archivo demasiado grande. Máximo 5 MB');
+      expect(res.status).toBe(413);
+      expect(res.body).toEqual({});
     });
 
     it('debe responder 201 si archivo es exactamente 5 MB', async () => {

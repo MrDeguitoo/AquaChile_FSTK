@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { UserPlus, Loader2, AlertCircle, Calendar, MessageSquare, ChevronDown, User, Mail, Building2, X, RotateCcw } from 'lucide-react';
 import DriveFileUpload from '../../components/DriveFileUpload';
 import api from '../../api';
@@ -9,7 +9,14 @@ const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 // Email normal (cualquier formato válido)
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
-export default function FormCandidato({ onCandidatoCreated, candidateToEdit = null, onClearSelection }) {
+const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, candidateToEdit = null, onClearSelection }, ref) {
+  const formRef = useRef(null);
+
+  useImperativeHandle(ref, () => ({
+    scrollIntoView: () => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }));
   const [nombre, setNombre] = useState('');
   const [rut, setRut] = useState('');
   const [email, setEmail] = useState('');
@@ -170,7 +177,7 @@ export default function FormCandidato({ onCandidatoCreated, candidateToEdit = nu
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+    <div ref={formRef} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
       {/* Header clickeable para expandir/colapsar */}
       <button
         type="button"
@@ -355,4 +362,6 @@ export default function FormCandidato({ onCandidatoCreated, candidateToEdit = nu
       </div>
     </div>
   );
-}
+});
+
+export default FormCandidato;

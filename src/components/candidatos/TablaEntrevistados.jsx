@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Calendar, CheckCircle2, Eye, Clock } from 'lucide-react';
+import { Calendar, CheckCircle2, Eye, Clock, Trash2 } from 'lucide-react';
 
 export default function TablaEntrevistados({
   candidatos,
   selectedCandidateId,
   onSelectCandidate,
+  onDeleteCandidate,
   user,
 }) {
   // Candidates who have been interviewed (have interview date in the past or have completion status)
@@ -123,22 +124,36 @@ export default function TablaEntrevistados({
                     )}
                   </td>
                   <td className="p-3.5 text-center">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectCandidate(isSelected ? null : cand);
-                      }}
-                      aria-label={isSelected ? `Deseleccionar a ${cand.nombre}` : `Seleccionar para ver a ${cand.nombre}`}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center space-x-1 mx-auto ${
-                        isSelected
-                          ? 'bg-green-600 text-white shadow-sm'
-                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{isSelected ? 'Deseleccionar' : 'Ver'}</span>
-                    </button>
+                    <div className="flex items-center justify-center space-x-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectCandidate(isSelected ? null : cand);
+                        }}
+                        aria-label={isSelected ? `Deseleccionar a ${cand.nombre}` : `Seleccionar para ver a ${cand.nombre}`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center space-x-1 ${
+                          isSelected
+                            ? 'bg-green-600 text-white shadow-sm'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isSelected ? 'Deseleccionar' : 'Ver'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteCandidate?.(cand);
+                        }}
+                        aria-label={`Eliminar a ${cand.nombre}`}
+                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Eliminar candidato"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
