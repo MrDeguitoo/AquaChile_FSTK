@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Users, Clock, AlertCircle, CheckCircle, AlertTriangle, RefreshCw } from 'lucide-react';
+import MejorCandidatoCard from '../components/dashboard/MejorCandidatoCard';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
@@ -74,6 +75,7 @@ export default function DashboardPage() {
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
+          <StatCardSkeleton />
         </div>
       </div>
     );
@@ -139,6 +141,9 @@ export default function DashboardPage() {
             <CheckCircle className="w-6 h-6" />
           </div>
         </div>
+
+        {/* Nuevo componente: Mejor Candidato por Potencial IA */}
+        <MejorCandidatoCard />
       </div>
     </div>
   );

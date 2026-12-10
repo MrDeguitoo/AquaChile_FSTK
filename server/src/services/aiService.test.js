@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { generarPreguntasEntrevista, AiError, CRITERIOS, ADVERTENCIA } from './aiService.js';
+import { generarPreguntasEntrevista, analizarCVPotencial, AiError, CRITERIOS, ADVERTENCIA } from './aiService.js';
 
 describe('aiService - generarPreguntasEntrevista', () => {
   let originalFetch;
@@ -393,6 +393,329 @@ describe('aiService - generarPreguntasEntrevista', () => {
     expect(body.model).toBe('llama3.2:3b');
 
     // Restaurar
+    process.env = originalEnv;
+  });
+});
+
+describe('aiService - analizarCVPotencial', () => {
+  let originalFetch;
+  let fetchMock;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    global.fetch = originalFetch;
+    vi.clearAllMocks();
+  });
+
+  const mockOllamaResponse = (content) => ({
+    ok: true,
+    json: async () => ({
+      message: {
+        content: JSON.stringify(content)
+      }
+    })
+  });
+
+  const mockOllamaError = (status, statusText = '') => ({
+    ok: false,
+    status,
+    statusText,
+    json: async () => ({})
+  });
+
+  it('debe devolver análisis completo con puntaje, fortalezas, áreas mejora, resumen y recomendación', async () => {
+    const analisisMock = {
+      puntaje_potencial: 85,
+      fortalezas: ['Experiencia en acuicultura', 'Liderazgo de equipos', 'Certificaciones relevantes'],
+      areas_mejora: ['Inglés técnico', 'Gestión de proyectos ágiles'],
+      resumen_ejecutivo: 'Candidato con sólida experiencia en el sector acuícola y habilidades de liderazgo demostradas.',
+      recomendacion: 'Alto potencial'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const resultado = await analizarCVPotencial({
+      cvText: 'Experiencia en acuicultura por 10 años...',
+      cargo: 'Jefe de Centro de Cultivo',
+      familiaCargo: 'Operaciones',
+      unidad: 'CECO Centro de Cultivo Norte',
+      nombreCandidato: 'Juan Pérez'
+    });
+
+    expect(resultado).toHaveProperty('puntaje_potencial', 85);
+    expect(resultado).toHaveProperty('fortalezas');
+    expect(resultado.fortalezas).toHaveLength(3);
+    expect(resultado).toHaveProperty('areas_mejora');
+    expect(resultado.areas_mejora).toHaveLength(2);
+    expect(resultado).toHaveProperty('resumen_ejecutivo');
+    expect(resultado).toHaveProperty('recomendacion', 'Alto potencial');
+    expect(resultado).toHaveProperty('modelo', 'llama3.2:3b');
+    expect(resultado.generado_en).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  });
+
+  it('debe limitar puntaje entre 1 y 100', async () => {
+    const analisisMock = {
+      puntaje_potencial: 150, // Fuera de rango
+      fortalezas: ['Fortaleza 1'],
+      areas_mejora: ['Mejora 1'],
+      resumen_ejecutivo: 'Resumen',
+      recomendacion: 'Alto potencial'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const resultado = await analizarCVPotencial({
+      cvText: 'CV de prueba',
+      cargo: 'Cargo Test',
+      familiaCargo: 'Familia Test',
+      unidad: 'Unidad Test',
+      nombreCandidato: 'Test'
+    });
+
+    expect(resultado.puntaje_potencial).toBe(100); // Debe limitar a 100
+  });
+
+  it('debe validar recomendación y usar valor por defecto si es inválida', async () => {
+    const analisisMock = {
+      puntaje_potencial: 50,
+      fortalezas: ['Fortaleza 1'],
+      areas_mejora: ['Mejora 1'],
+      resumen_ejecutivo: 'Resumen',
+      recomendacion: 'Recomendación inválida'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const resultado = await analizarCVPotencial({
+      cvText: 'CV de prueba',
+      cargo: 'Cargo Test',
+      familiaCargo: 'Familia Test',
+      unidad: 'Unidad Test',
+      nombreCandidato: 'Test'
+    });
+
+    expect(resultado.recomendacion).toBe('Requiere evaluación adicional');
+  });
+
+  it('debe recortar fortalezas y áreas de mejora a máximo 3', async () => {
+    const analisisMock = {
+      puntaje_potencial: 70,
+      fortalezas: ['F1', 'F2', 'F3', 'F4', 'F5'],
+      areas_mejora: ['M1', 'M2', 'M3', 'M4'],
+      resumen_ejecutivo: 'Resumen',
+      recomendacion: 'Potencial medio'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const resultado = await analizarCVPotencial({
+      cvText: 'CV de prueba',
+      cargo: 'Cargo Test',
+      familiaCargo: 'Familia Test',
+      unidad: 'Unidad Test',
+      nombreCandidato: 'Test'
+    });
+
+    expect(resultado.fortalezas).toHaveLength(3);
+    expect(resultado.areas_mejora).toHaveLength(3);
+  });
+
+  it('debe lanzar 502 si el contenido no es JSON válido', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        message: { content: 'no es json válido' }
+      })
+    });
+
+    try {
+      await analizarCVPotencial({
+        cvText: 'CV de prueba',
+        cargo: 'Cargo Test',
+        familiaCargo: 'Familia Test',
+        unidad: 'Unidad Test',
+        nombreCandidato: 'Test'
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(AiError);
+      expect(err.status).toBe(502);
+      expect(err.message).toBe('Respuesta del modelo no es JSON válido');
+    }
+  });
+
+  it('debe lanzar 502 si faltan campos requeridos en la respuesta', async () => {
+    const analisisMock = {
+      puntaje_potencial: 85,
+      fortalezas: ['Fortaleza 1'],
+      // Falta areas_mejora, resumen_ejecutivo, recomendacion
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    try {
+      await analizarCVPotencial({
+        cvText: 'CV de prueba',
+        cargo: 'Cargo Test',
+        familiaCargo: 'Familia Test',
+        unidad: 'Unidad Test',
+        nombreCandidato: 'Test'
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(AiError);
+      expect(err.status).toBe(502);
+      expect(err.message).toContain('Respuesta del modelo incompleta');
+    }
+  });
+
+  it('debe lanzar 502 si Ollama responde HTTP no OK', async () => {
+    fetchMock.mockResolvedValue(mockOllamaError(500, 'Internal Server Error'));
+
+    try {
+      await analizarCVPotencial({
+        cvText: 'CV de prueba',
+        cargo: 'Cargo Test',
+        familiaCargo: 'Familia Test',
+        unidad: 'Unidad Test',
+        nombreCandidato: 'Test'
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(AiError);
+      expect(err.status).toBe(502);
+      expect(err.message).toBe('Ollama respondió con HTTP 500');
+    }
+  });
+
+  it('debe lanzar 503 si fetch rechaza por error de conexión', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    try {
+      await analizarCVPotencial({
+        cvText: 'CV de prueba',
+        cargo: 'Cargo Test',
+        familiaCargo: 'Familia Test',
+        unidad: 'Unidad Test',
+        nombreCandidato: 'Test'
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(AiError);
+      expect(err.status).toBe(503);
+      expect(err.message).toBe('No se puede conectar con Ollama');
+    }
+  });
+
+  it('debe lanzar 504 si el error es TimeoutError', async () => {
+    const timeoutError = new Error('Timeout');
+    timeoutError.name = 'TimeoutError';
+    fetchMock.mockRejectedValue(timeoutError);
+
+    try {
+      await analizarCVPotencial({
+        cvText: 'CV de prueba',
+        cargo: 'Cargo Test',
+        familiaCargo: 'Familia Test',
+        unidad: 'Unidad Test',
+        nombreCandidato: 'Test'
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(AiError);
+      expect(err.status).toBe(504);
+      expect(err.message).toBe('Timeout al conectar con Ollama');
+    }
+  });
+
+  it('debe recortar strings de entrada a longitudes máximas', async () => {
+    const analisisMock = {
+      puntaje_potencial: 70,
+      fortalezas: ['F1'],
+      areas_mejora: ['M1'],
+      resumen_ejecutivo: 'Resumen',
+      recomendacion: 'Potencial medio'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const largo = 'a'.repeat(3000);
+    await analizarCVPotencial({
+      cvText: largo,
+      cargo: largo,
+      familiaCargo: largo,
+      unidad: largo,
+      nombreCandidato: largo
+    });
+
+    const [, options] = fetchMock.mock.calls[0];
+    const body = JSON.parse(options.body);
+    const userContent = body.messages[1].content;
+
+    // Verificar que los textos se recortan (cvText a 2000, otros a 100)
+    expect(userContent.length).toBeLessThan(5000); // No debería ser extremadamente largo
+  });
+
+  it('debe manejar inputs no-strings (null/undefined/number)', async () => {
+    const analisisMock = {
+      puntaje_potencial: 70,
+      fortalezas: ['F1'],
+      areas_mejora: ['M1'],
+      resumen_ejecutivo: 'Resumen',
+      recomendacion: 'Potencial medio'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    await analizarCVPotencial({
+      cvText: null,
+      cargo: null,
+      familiaCargo: undefined,
+      unidad: 123,
+      nombreCandidato: null
+    });
+
+    const [, options] = fetchMock.mock.calls[0];
+    const body = JSON.parse(options.body);
+    const userContent = body.messages[1].content;
+
+    expect(userContent).toContain('Candidato: ');
+    expect(userContent).toContain('Cargo postulado: ');
+    expect(userContent).toContain('Familia de cargo: ');
+    expect(userContent).toContain('Unidad: 123');
+  });
+
+  it('debe usar valores por defecto si no se pasan variables de entorno', async () => {
+    const analisisMock = {
+      puntaje_potencial: 70,
+      fortalezas: ['F1'],
+      areas_mejora: ['M1'],
+      resumen_ejecutivo: 'Resumen',
+      recomendacion: 'Potencial medio'
+    };
+
+    fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const originalEnv = { ...process.env };
+    delete process.env.OLLAMA_URL;
+    delete process.env.OLLAMA_MODEL;
+    delete process.env.AI_TIMEOUT_MS;
+
+    await analizarCVPotencial({
+      cvText: 'CV de prueba',
+      cargo: 'Cargo Test',
+      familiaCargo: 'Familia Test',
+      unidad: 'Unidad Test',
+      nombreCandidato: 'Test'
+    });
+
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://localhost:11434/api/chat');
+
+    const body = JSON.parse(options.body);
+    expect(body.model).toBe('llama3.2:3b');
+
     process.env = originalEnv;
   });
 });

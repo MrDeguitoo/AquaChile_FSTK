@@ -11,13 +11,23 @@ const AI_TIMEOUT_MS = parseInt(process.env.AI_TIMEOUT_MS || '120000', 10);
 // Límite máximo de cantidad de preguntas
 const MAX_CANTIDAD = 12;
 
-// Mensaje de sistema en español
+// Mensaje de sistema en español para preguntas de entrevista
 const SYSTEM_PROMPT = `Eres un asistente para analistas de reclutamiento de una empresa acuícola chilena.
 Tu tarea es proponer preguntas de entrevista claras y **sin sesgos** (nada sobre edad, género, religión, salud o situación familiar).
 Responde **SOLO** un objeto JSON con la clave "preguntas", que es una lista de objetos con:
 - "categoria": "conductual" | "situacional" | "tecnica"
 - "pregunta": string
 - "objetivo": string`;
+
+// Mensaje de sistema para análisis de CV
+const CV_ANALYSIS_PROMPT = `Eres un experto en reclutamiento para una empresa acuícola chilena (AquaChile).
+Tu tarea es analizar el CV de un candidato y evaluar su potencial para un cargo específico.
+Debes responder **SOLO** un objeto JSON con las siguientes claves:
+- "puntaje_potencial": number (1-100)
+- "fortalezas": string[] (máximo 3)
+- "areas_mejora": string[] (máximo 3)
+- "resumen_ejecutivo": string (2-3 frases)
+- "recomendacion": "Alto potencial" | "Potencial medio" | "Bajo potencial" | "Requiere evaluación adicional"`;
 
 // Criterios exportados
 export const CRITERIOS = [
@@ -144,6 +154,109 @@ Responde SOLO el JSON con la clave "preguntas".`;
       advertencia: ADVERTENCIA,
       modelo: OLLAMA_MODEL,
       requiere_revision_humana: true,
+      generado_en: new Date().toISOString()
+    };
+  } catch (err) {
+    clearTimeout(timeoutId);
+
+    if (err instanceof AiError) throw err;
+
+    if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+      throw new AiError('Timeout al conectar con Ollama', 504);
+    }
+
+    if (err instanceof TypeError && err.message.includes('fetch')) {
+      throw new AiError('No se puede conectar con Ollama', 503);
+    }
+
+    throw new AiError('Error interno del servicio de IA', 500);
+  }
+}
+
+/**
+ * Analiza el CV de un candidato y evalúa su potencial para un cargo
+ * @param {{ cvText: string, cargo: string, familiaCargo: string, unidad: string, nombreCandidato: string }} params
+ * @returns {Promise<{ puntaje_potencial: number, fortalezas: string[], areas_mejora: string[], resumen_ejecutivo: string, recomendacion: string, modelo: string, generado_en: string }>}
+ */
+export async function analizarCVPotencial({ cvText, cargo, familiaCargo, unidad, nombreCandidato }) {
+  // Limitar textos a 2000 caracteres para evitar exceder límites del modelo
+  const safeCvText = String(cvText || '').slice(0, 2000);
+  const safeCargo = String(cargo || '').slice(0, 100);
+  const safeFamilia = String(familiaCargo || '').slice(0, 100);
+  const safeUnidad = String(unidad || '').slice(0, 100);
+  const safeNombre = String(nombreCandidato || '').slice(0, 100);
+
+  const userPrompt = `Candidato: ${safeNombre}
+Cargo postulado: ${safeCargo}
+Familia de cargo: ${safeFamilia}
+Unidad: ${safeUnidad}
+
+CV del candidato:
+${safeCvText}
+
+Responde SOLO el JSON con las claves: puntaje_potencial, fortalezas, areas_mejora, resumen_ejecutivo, recomendacion.`;
+
+  const body = {
+    model: OLLAMA_MODEL,
+    messages: [
+      { role: 'system', content: CV_ANALYSIS_PROMPT },
+      { role: 'user', content: userPrompt }
+    ],
+    stream: false,
+    format: 'json',
+    keep_alive: '10m',
+    options: { temperature: 0.3 }
+  };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${OLLAMA_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      throw new AiError(`Ollama respondió con HTTP ${response.status}`, 502);
+    }
+
+    const data = await response.json();
+
+    let content;
+    try {
+      content = data.message?.content;
+      if (!content) throw new Error('Sin content');
+      const parsed = JSON.parse(content);
+      content = parsed;
+    } catch {
+      throw new AiError('Respuesta del modelo no es JSON válido', 502);
+    }
+
+    // Validar estructura de respuesta
+    const requiredKeys = ['puntaje_potencial', 'fortalezas', 'areas_mejora', 'resumen_ejecutivo', 'recomendacion'];
+    for (const key of requiredKeys) {
+      if (!(key in content)) {
+        throw new AiError(`Respuesta del modelo incompleta: falta ${key}`, 502);
+      }
+    }
+
+    // Validar rangos
+    const puntaje = Math.min(100, Math.max(1, Number(content.puntaje_potencial) || 50));
+    const recomendacionesValidas = ['Alto potencial', 'Potencial medio', 'Bajo potencial', 'Requiere evaluación adicional'];
+    const recomendacion = recomendacionesValidas.includes(content.recomendacion) ? content.recomendacion : 'Requiere evaluación adicional';
+
+    return {
+      puntaje_potencial: puntaje,
+      fortalezas: Array.isArray(content.fortalezas) ? content.fortalezas.slice(0, 3) : [],
+      areas_mejora: Array.isArray(content.areas_mejora) ? content.areas_mejora.slice(0, 3) : [],
+      resumen_ejecutivo: String(content.resumen_ejecutivo || '').slice(0, 500),
+      recomendacion,
+      modelo: OLLAMA_MODEL,
       generado_en: new Date().toISOString()
     };
   } catch (err) {

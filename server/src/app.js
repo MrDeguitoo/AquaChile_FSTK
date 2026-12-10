@@ -6,7 +6,27 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join, extname } from 'path';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { generarPreguntasEntrevista, AiError } from './services/aiService.js';
+import { generarPreguntasEntrevista, analizarCVPotencial, AiError } from './services/aiService.js';
+// pdf-parse v2 uses ESM with PDFParse class
+let PDFParse;
+async function getPDFParse() {
+  if (!PDFParse) {
+    const mod = await import('pdf-parse');
+    PDFParse = mod.PDFParse;
+  }
+  return PDFParse;
+}
+
+/**
+ * Extrae texto de un buffer PDF usando pdf-parse v2
+ */
+async function extractTextFromPDF(buffer) {
+  const PDFParseClass = await getPDFParse();
+  const parser = new PDFParseClass({ data: buffer });
+  const result = await parser.getText();
+  await parser.destroy();
+  return result.text;
+}
 import { registerGoogleRoutes } from './routes/google.js';
 
 dotenv.config();
@@ -534,6 +554,190 @@ export function createApp(injectedPool) {
         return res.status(error.status).json({ error: error.message });
       }
 
+      res.status(500).json({ error: 'Error interno del servidor' });
+    }
+  });
+
+  // ENDPOINT IA - Análisis de CV para potencial de candidato
+  // ============================================
+  app.post('/api/ia/analizar-cv', async (req, res) => {
+    try {
+      const { candidato_id } = req.body;
+
+      // Validar candidato_id: entero positivo
+      if (!Number.isInteger(candidato_id) || candidato_id <= 0) {
+        return res.status(400).json({ error: 'candidato_id inválido' });
+      }
+
+      // Consultar candidato con su CV
+      const result = await pool.query(
+        `SELECT c.id, c.nombre, c.cargo, c.familia_cargo, c.cv_url, c.drive_cv_file_id
+         FROM candidatos c
+         WHERE c.id = $1`,
+        [candidato_id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: 'Candidato no encontrado' });
+      }
+
+      const candidato = result.rows[0];
+
+      // Obtener texto del CV
+      let cvText = '';
+      if (candidato.cv_url) {
+        try {
+          const fs = await import('fs');
+          const path = await import('path');
+          const cvPath = path.join(UPLOAD_DIR, candidato.cv_url);
+          if (existsSync(cvPath)) {
+            const fileBuffer = fs.readFileSync(cvPath);
+            cvText = await extractTextFromPDF(fileBuffer);
+          }
+        } catch (pdfError) {
+          console.warn('Error leyendo CV local:', pdfError.message);
+        }
+      }
+
+      // Si no hay CV local, intentar desde Google Drive
+      if (!cvText && candidato.drive_cv_file_id) {
+        try {
+          const { downloadFile } = await import('./services/drive.js');
+          const driveResult = await downloadFile(candidato.drive_cv_file_id);
+          if (driveResult.success && driveResult.content) {
+            // Convertir stream a buffer
+            const chunks = [];
+            for await (const chunk of driveResult.content) {
+              chunks.push(chunk);
+            }
+            const buffer = Buffer.concat(chunks);
+            cvText = await extractTextFromPDF(buffer);
+          }
+        } catch (driveError) {
+          console.warn('Error leyendo CV de Google Drive:', driveError.message);
+        }
+      }
+
+      if (!cvText || cvText.trim().length < 50) {
+        return res.status(400).json({ error: 'El candidato no tiene CV o el CV no tiene texto extraíble' });
+      }
+
+      // Obtener unidad de la solicitud más reciente del candidato
+      const solicitudResult = await pool.query(
+        `SELECT s.unidad FROM solicitudes s WHERE s.candidato_id = $1 ORDER BY s.fecha_solicitud DESC LIMIT 1`,
+        [candidato_id]
+      );
+      const unidad = solicitudResult.rows[0]?.unidad || '';
+
+      // Llamar al servicio de IA para análisis de potencial
+      const data = await analizarCVPotencial({
+        cvText,
+        cargo: candidato.cargo,
+        familiaCargo: candidato.familia_cargo,
+        unidad,
+        nombreCandidato: candidato.nombre
+      });
+
+      res.json(data);
+    } catch (error) {
+      console.error('Error en /api/ia/analizar-cv:', error);
+
+      if (error instanceof AiError) {
+        return res.status(error.status).json({ error: error.message });
+      }
+
+      res.status(500).json({ error: 'Error interno del servidor' });
+    }
+  });
+
+  // ENDPOINT IA - Obtener mejor candidato por potencial
+  // ============================================
+  app.get('/api/ia/mejor-candidato', async (req, res) => {
+    try {
+      // Obtener candidatos que tienen CV y están en estado "Nuevo" o con solicitud pendiente
+      const result = await pool.query(
+        `SELECT c.id, c.nombre, c.cargo, c.familia_cargo, c.cv_url, c.drive_cv_file_id
+         FROM candidatos c
+         WHERE (c.cv_url IS NOT NULL OR c.drive_cv_file_id IS NOT NULL)
+         ORDER BY c.created_at DESC
+         LIMIT 20`
+      );
+
+      if (result.rows.length === 0) {
+        return res.json({ mejorCandidato: null, mensaje: 'No hay candidatos con CV para analizar' });
+      }
+
+      let mejorCandidato = null;
+      let mejorPuntaje = 0;
+
+      // Analizar cada candidato (en producción esto se haría en batch o con caché)
+      for (const candidato of result.rows) {
+        try {
+          let cvText = '';
+          if (candidato.cv_url) {
+            try {
+              const fs = await import('fs');
+              const path = await import('path');
+              const cvPath = path.join(UPLOAD_DIR, candidato.cv_url);
+              if (existsSync(cvPath)) {
+                const fileBuffer = fs.readFileSync(cvPath);
+                cvText = await extractTextFromPDF(fileBuffer);
+              }
+            } catch (pdfError) {
+              console.warn('Error leyendo CV local:', pdfError.message);
+            }
+          }
+
+          if (!cvText && candidato.drive_cv_file_id) {
+            try {
+              const { downloadFile } = await import('./services/drive.js');
+              const driveResult = await downloadFile(candidato.drive_cv_file_id);
+              if (driveResult.success && driveResult.content) {
+                const chunks = [];
+                for await (const chunk of driveResult.content) {
+                  chunks.push(chunk);
+                }
+                const buffer = Buffer.concat(chunks);
+                cvText = await extractTextFromPDF(buffer);
+              }
+            } catch (driveError) {
+              console.warn('Error leyendo CV de Google Drive:', driveError.message);
+            }
+          }
+
+          if (!cvText || cvText.trim().length < 50) continue;
+
+          const solicitudResult = await pool.query(
+            `SELECT s.unidad FROM solicitudes s WHERE s.candidato_id = $1 ORDER BY s.fecha_solicitud DESC LIMIT 1`,
+            [candidato.id]
+          );
+          const unidad = solicitudResult.rows[0]?.unidad || '';
+
+          const analisis = await analizarCVPotencial({
+            cvText,
+            cargo: candidato.cargo,
+            familiaCargo: candidato.familia_cargo,
+            unidad,
+            nombreCandidato: candidato.nombre
+          });
+
+          if (analisis.puntaje_potencial > mejorPuntaje) {
+            mejorPuntaje = analisis.puntaje_potencial;
+            mejorCandidato = {
+              id: candidato.id,
+              nombre: candidato.nombre,
+              cargo: candidato.cargo,
+              analisis
+            };
+          }
+        } catch (err) {
+          console.warn(`Error analizando candidato ${candidato.id}:`, err.message);
+        }
+      }
+
+      res.json({ mejorCandidato });
+    } catch (error) {
+      console.error('Error en /api/ia/mejor-candidato:', error);
       res.status(500).json({ error: 'Error interno del servidor' });
     }
   });
