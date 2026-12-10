@@ -244,6 +244,24 @@
   font-weight: 500;
 }
 
+/* ===== FIXES UI PARA EVALUACIÓN ===== */
+
+/* 1. Contraste botón "Ingresar al sistema" - WCAG AA (4.5:1) */
+.btn-primary {
+  @apply bg-blue-700 text-white hover:bg-blue-800 transition-colors;
+}
+
+/* 2. Ancho campo fecha en reserva candidatos */
+input[type="date"],
+input[type="datetime-local"] {
+  min-width: 220px;
+}
+
+/* 3. Espacio página inicio perfil psicólogo (DashboardPage) */
+.dashboard-psicologo {
+  @apply grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6;
+}
+
 @media (max-width: 768px) {
   .app-header {
     padding: 1.5rem 0;

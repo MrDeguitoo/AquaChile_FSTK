@@ -69,7 +69,7 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-bold text-gray-800">Dashboard de Evaluaciones</h1>
           <p className="text-gray-600 text-sm">Resumen general del proceso psicolaboral de AquaChile.</p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="dashboard-psicologo">
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
@@ -98,8 +98,8 @@ export default function DashboardPage() {
         <p className="text-gray-600 text-sm">Resumen general del proceso psicolaboral de AquaChile.</p>
       </div>
 
-      {/* Grid de Tarjetas KPI */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Grid de Tarjetas KPI - dashboard-psicologo para perfil psicólogo */}
+      <div className="dashboard-psicologo">
         <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-200 flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Candidatos</p>

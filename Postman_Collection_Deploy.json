@@ -1,0 +1,792 @@
+{
+  "info": {
+    "_postman_id": "aquaChile-frontend-integration",
+    "name": "AquaChile - Sistema Evaluación Psicolaboral (Deploy Railway)",
+    "description": "Colección Postman para testing de endpoints contra DEPLOY REAL en Railway. Incluye Auth, Candidatos, Solicitudes, Dashboard, IA, Email, Calendar, Drive.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "aquaChile-team"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://aquachile-backend-production.up.railway.app",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "candidateId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "solicitudId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "🔐 Autenticación",
+      "item": [
+        {
+          "name": "Login Analista",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"analista@aquachile.cl\",\n  \"password\": \"123456\",\n  \"role\": \"analista\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Token received', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.accessToken).to.exist;",
+                  "  pm.expect(json.refreshToken).to.exist;",
+                  "  pm.collectionVariables.set('accessToken', json.accessToken);",
+                  "  pm.collectionVariables.set('refreshToken', json.refreshToken);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Psicólogo (Evaluador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"psicologo@aquachile.cl\",\n  \"password\": \"123456\",\n  \"role\": \"evaluador\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Token received', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.accessToken).to.exist;",
+                  "  pm.collectionVariables.set('accessToken', json.accessToken);",
+                  "  pm.collectionVariables.set('refreshToken', json.refreshToken);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh Access Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "refresh"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('New access token', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.accessToken).to.exist;",
+                  "  pm.collectionVariables.set('accessToken', json.accessToken);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout (Invalidate Refresh Token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "logout"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "📊 Dashboard",
+      "item": [
+        {
+          "name": "GET Dashboard Stats (KPIs)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "dashboard", "stats"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Has KPI fields', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('totalCandidatos');",
+                  "  pm.expect(json).to.have.property('pendientes');",
+                  "  pm.expect(json).to.have.property('enProceso');",
+                  "  pm.expect(json).to.have.property('completadas');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "👥 Candidatos",
+      "item": [
+        {
+          "name": "GET Listar Candidatos",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/candidatos",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "candidatos"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Returns array', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.be.an('array');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Crear Candidato (con CV)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/candidatos",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "candidatos"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "nombre",
+                  "value": "Juan Pérez Test",
+                  "type": "text"
+                },
+                {
+                  "key": "rut",
+                  "value": "12.345.678-9",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "juan.test@aquachile.cl",
+                  "type": "text"
+                },
+                {
+                  "key": "cargo",
+                  "value": "Analista Junior",
+                  "type": "text"
+                },
+                {
+                  "key": "familia_cargo",
+                  "value": "Tecnología",
+                  "type": "text"
+                },
+                {
+                  "key": "comentarios",
+                  "value": "Candidato de prueba para Postman collection",
+                  "type": "text"
+                },
+                {
+                  "key": "fecha_reunion",
+                  "value": "2026-12-15T10:00",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201/200', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Candidate created with ID', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('id');",
+                  "  pm.collectionVariables.set('candidateId', json.id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT Actualizar Candidato (Agendar Entrevista)",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "{{baseUrl}}/api/candidatos/{{candidateId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "candidatos", "{{candidateId}}"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "nombre",
+                  "value": "Juan Pérez Test",
+                  "type": "text"
+                },
+                {
+                  "key": "rut",
+                  "value": "12.345.678-9",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "juan.test@aquachile.cl",
+                  "type": "text"
+                },
+                {
+                  "key": "fecha_reunion",
+                  "value": "2026-12-16T14:30",
+                  "type": "text"
+                },
+                {
+                  "key": "comentarios",
+                  "value": "Entrevista agendada para evaluación psicolaboral",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Cancelar Entrevista (con razón obligatoria)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/candidatos/{{candidateId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "candidatos", "{{candidateId}}", "cancel"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Candidato no cumple requisitos mínimos del cargo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE Eliminar Candidato",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/candidatos/{{candidateId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "candidatos", "{{candidateId}}"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 204/200', function () { pm.response.to.have.status(204); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📋 Solicitudes",
+      "item": [
+        {
+          "name": "GET Listar Solicitudes",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "solicitudes"]
+            }
+          }
+        },
+        {
+          "name": "POST Crear Solicitud",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/solicitudes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "solicitudes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cargo\": \"Psicólogo Organizacional\",\n  \"familia_cargo\": \"Recursos Humanos\",\n  \"descripcion\": \"Se requiere psicólogo para evaluaciones laborales\",\n  \"analista_id\": 1,\n  \"candidato_id\": \"{{candidateId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Solicitud created', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('id');",
+                  "  pm.collectionVariables.set('solicitudId', json.id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT Cambiar Estado Solicitud (Dispara Email + Calendar)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/solicitudes/{{solicitudId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "solicitudes", "{{solicitudId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"en_proceso\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Estado actualizado', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.estado).to.equal('en_proceso');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🤖 IA - Análisis CV",
+      "item": [
+        {
+          "name": "POST Analizar CV con OpenAI",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ia/analizar-cv",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "ia", "analizar-cv"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"candidatoId\": \"{{candidateId}}\",\n  \"cvText\": \"Juan Pérez - Psicólogo con 5 años experiencia en evaluación laboral. Fortalezas: análisis conductual, entrevistas estructuradas, reporte psicolaboral. Debilidades: poca experiencia en test proyectivos.\",\n  \"cargo\": \"Psicólogo Organizacional\",\n  \"familiaCargo\": \"Recursos Humanos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('IA Analysis returned', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('match');",
+                  "  pm.expect(json).to.have.property('fortalezas');",
+                  "  pm.expect(json).to.have.property('debilidades');",
+                  "  pm.expect(json.match).to.be.a('number');",
+                  "  console.log('Match:', json.match + '%');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📧 Email (Resend)",
+      "item": [
+        {
+          "name": "POST Enviar Confirmación Candidato",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/email/candidate-confirmation",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "email", "candidate-confirmation"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"candidate\": {\n    \"id\": \"{{candidateId}}\",\n    \"nombre\": \"Juan Pérez Test\",\n    \"email\": \"juan.test@aquachile.cl\",\n    \"cargo\": \"Analista Junior\",\n    \"familiaCargo\": \"Tecnología\",\n    \"fecha_reunion\": \"2026-12-15T10:00\",\n    \"comentarios\": \"Entrevista agendada\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST Notificar Solicitud a Analista",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/email/solicitud-notification",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "email", "solicitud-notification"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"solicitud\": {\n    \"id\": \"{{solicitudId}}\",\n    \"cargo\": \"Psicólogo Organizacional\",\n    \"familia_cargo\": \"Recursos Humanos\"\n  },\n  \"analista\": {\n    \"email\": \"analista@aquachile.cl\",\n    \"nombre\": \"Analista de Reclutamiento\"\n  },\n  \"candidato\": {\n    \"nombre\": \"Juan Pérez Test\",\n    \"email\": \"juan.test@aquachile.cl\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "📅 Google Calendar",
+      "item": [
+        {
+          "name": "POST Crear Evento Evaluación",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/calendar/evaluation",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "calendar", "evaluation"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"summary\": \"Evaluación Psicolaboral - Juan Pérez\",\n  \"description\": \"Entrevista para cargo: Psicólogo Organizacional\\nCandidato: Juan Pérez Test\\nEmail: juan.test@aquachile.cl\",\n  \"start\": {\n    \"dateTime\": \"2026-12-15T10:00:00\",\n    \"timeZone\": \"America/Santiago\"\n  },\n  \"end\": {\n    \"dateTime\": \"2026-12-15T11:30:00\",\n    \"timeZone\": \"America/Santiago\"\n  },\n  \"attendees\": [\n    { \"email\": \"psicologo@aquachile.cl\" },\n    { \"email\": \"juan.test@aquachile.cl\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET Listar Próximos Eventos",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/calendar/events?timeMin=2026-12-01T00:00:00Z&timeMax=2026-12-31T23:59:59Z&maxResults=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "calendar", "events"],
+              "query": [
+                {
+                  "key": "timeMin",
+                  "value": "2026-12-01T00:00:00Z"
+                },
+                {
+                  "key": "timeMax",
+                  "value": "2026-12-31T23:59:59Z"
+                },
+                {
+                  "key": "maxResults",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "☁️ Google Drive",
+      "item": [
+        {
+          "name": "GET Health Check Drive",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/drive/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "drive", "health"]
+            }
+          }
+        },
+        {
+          "name": "POST Subir Archivo",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/drive/upload",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "drive", "upload"]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "🏥 Health Check",
+      "item": [
+        {
+          "name": "GET Health General",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Service healthy', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.status).to.equal('ok');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "// Auto-add Authorization header if accessToken exists",
+          "if (pm.collectionVariables.has('accessToken') && pm.collectionVariables.get('accessToken')) {",
+          "  pm.request.headers.add({",
+          "    key: 'Authorization',",
+          "    value: 'Bearer ' + pm.collectionVariables.get('accessToken')",
+          "  });",
+          "}"
+        ],
+        "type": "text/javascript"
+      }
+    }
+  ]
+}
