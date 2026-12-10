@@ -78,6 +78,7 @@ export default function SolicitudesPage() {
         ...c,
         nombre: c.nombre,
         correo: c.email,
+        cargo: c.cargo,
       }));
       setCandidatos(mapped);
     } catch (err) {

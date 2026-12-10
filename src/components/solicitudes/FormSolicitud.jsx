@@ -67,6 +67,15 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
       return;
     }
 
+    // Obtener cargo_postulado del candidato seleccionado
+    const selectedCandidato = candidatosDisponibles.find(c => c.id === Number(candidatoId));
+    const cargoPostulado = selectedCandidato?.cargo || '';
+
+    if (!cargoPostulado) {
+      setError('El candidato seleccionado no tiene cargo asignado.');
+      return;
+    }
+
     // Validate calendar if scheduling
     if (scheduleEvaluation && !calendarEvent) {
       setError('Por favor programa la evaluación seleccionando fecha y hora');
@@ -80,7 +89,7 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
         candidato_id: Number(candidatoId),
         analista_id: Number(analistaId),
         usuario_id: Number(analistaId),
-        cargo_postulado: '', // Removido - ya no se usa
+        cargo_postulado: cargoPostulado, // Se obtiene automáticamente del candidato seleccionado
         unidad: ceco || null, // CECO se guarda en unidad
         ubicacion: ubicacion || null,
         observaciones: observaciones.trim() || null,
@@ -183,7 +192,7 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
 
   // Obtener candidatos para el select (desde props o fetch)
   const candidatosDisponibles = candidatos.length > 0
-    ? candidatos.map(c => ({ id: c.id, nombre: c.nombre, correo: c.correo || c.email }))
+    ? candidatos.map(c => ({ id: c.id, nombre: c.nombre, correo: c.correo || c.email, cargo: c.cargo }))
     : [];
 
   const usuariosDisponibles = usuarios.length > 0

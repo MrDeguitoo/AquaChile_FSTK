@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import FormSolicitud from './FormSolicitud';
 
 const candidatosPrueba = [
-  { id: 1, nombre: 'Juan Pérez', correo: 'juan@aquachile.cl' },
-  { id: 2, nombre: 'María López', correo: 'maria@aquachile.cl' },
+  { id: 1, nombre: 'Juan Pérez', correo: 'juan@aquachile.cl', cargo: 'Jefe de Centro de Cultivo' },
+  { id: 2, nombre: 'María López', correo: 'maria@aquachile.cl', cargo: 'Supervisora de Calidad Planta' },
 ];
 
 const usuariosPrueba = [
@@ -202,7 +202,7 @@ describe('FormSolicitud', () => {
             candidato_id: 1,
             analista_id: 1,
             usuario_id: 1,
-            cargo_postulado: '',
+            cargo_postulado: 'Jefe de Centro de Cultivo',
             unidad: 'CECO Planta Norte',
             ubicacion: 'Puerto Montt',
             observaciones: 'Observaciones de prueba',
