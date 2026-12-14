@@ -68,9 +68,7 @@ export default function CandidatosPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/candidatos`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
+      const data = await api.candidates.list();
       // Mapear campos de BD a formato esperado por las tablas
       const mapped = data.map(c => ({
         ...c,
@@ -95,6 +93,15 @@ export default function CandidatosPage() {
 
   useEffect(() => {
     fetchCandidatos();
+  }, [fetchCandidatos]);
+
+  // Listen for refresh event from TablaCandidatosEnEspera when interview is completed
+  useEffect(() => {
+    const handleRefresh = () => {
+      fetchCandidatos();
+    };
+    window.addEventListener('candidatos-refresh', handleRefresh);
+    return () => window.removeEventListener('candidatos-refresh', handleRefresh);
   }, [fetchCandidatos]);
 
   const handleCandidatoCreated = useCallback((nuevo) => {

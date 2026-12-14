@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { FilePlus, Loader2, AlertCircle, UserCheck, Calendar, Mail, Bell, Building2, MapPin } from 'lucide-react';
+import { FilePlus, Loader2, AlertCircle, UserCheck, Calendar, Mail, Bell, Building2, MapPin, Info } from 'lucide-react';
 import CalendarPicker from '../../components/CalendarPicker';
 import api from '../../api';
 import { getCecoOptions, getUbicacionOptions } from '../../constants/solicitudes';
@@ -14,6 +14,8 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
   const [observaciones, setObservaciones] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [candidatosLoading, setCandidatosLoading] = useState(false);
+  const [candidatosDisponibles, setCandidatosDisponibles] = useState([]);
 
   // Calendar scheduling
   const [scheduleEvaluation, setScheduleEvaluation] = useState(false);
@@ -23,23 +25,37 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
   const [sendSolicitudEmail, setSendSolicitudEmail] = useState(true);
   const [sendEvaluationEmail, setSendEvaluationEmail] = useState(true);
 
-  // Cargar candidatos y usuarios al montar
+  // Cargar candidatos disponibles para solicitud (solo entrevistados sin solicitud pendiente)
   const fetchCandidatos = useCallback(async () => {
+    setCandidatosLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/candidatos`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      const data = await api.candidates.listAvailableForSolicitud();
+      // Mapear campos de BD a formato esperado (same as CandidatosPage)
+      const mapped = data.map(c => ({
+        ...c,
+        id: c.id,
+        nombre: c.nombre,
+        correo: c.email,
+        cargo: c.cargo,
+        estado: c.estado,
+        fecha_reunion: c.fecha_reunion,
+      }));
+      setCandidatosDisponibles(mapped);
+      return mapped;
     } catch (err) {
-      console.error('Error cargando candidatos:', err);
-      return [];
+      console.error('Error cargando candidatos disponibles:', err);
+      // Fallback to passed prop if API fails
+      const fallback = candidatos.map(c => ({ id: c.id, nombre: c.nombre, correo: c.correo || c.email, cargo: c.cargo }));
+      setCandidatosDisponibles(fallback);
+      return fallback;
+    } finally {
+      setCandidatosLoading(false);
     }
-  }, []);
+  }, [candidatos]);
 
   const fetchUsuarios = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/usuarios`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      return await api.users.list();
     } catch (err) {
       console.error('Error cargando usuarios:', err);
       return [];
@@ -47,10 +63,8 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
   }, []);
 
   useEffect(() => {
-    if (candidatos.length === 0) {
-      fetchCandidatos();
-    }
-  }, [fetchCandidatos, candidatos.length]);
+    fetchCandidatos();
+  }, [fetchCandidatos]);
 
   useEffect(() => {
     if (usuarios.length === 0) {
@@ -100,17 +114,7 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
         solicitudData.calendar_event_id = calendarEvent.id;
       }
 
-      const res = await fetch(`${API_BASE}/solicitudes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(solicitudData),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Error al crear solicitud');
-      }
+      const data = await api.solicitudes.create(solicitudData);
 
       // Create calendar event if scheduled
       if (scheduleEvaluation && calendarEvent) {
@@ -130,11 +134,7 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
 
             if (calendarResult.success && calendarResult.event) {
               // Update solicitud with calendar event ID
-              await fetch(`${API_BASE}/solicitudes/${data.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ calendar_event_id: calendarResult.event.id }),
-              });
+              await api.solicitudes.update(data.id, { calendar_event_id: calendarResult.event.id });
 
               // Send evaluation scheduled email
               if (sendEvaluationEmail) {
@@ -190,17 +190,15 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
     }
   };
 
-  // Obtener candidatos para el select (desde props o fetch)
-  const candidatosDisponibles = candidatos.length > 0
-    ? candidatos.map(c => ({ id: c.id, nombre: c.nombre, correo: c.correo || c.email, cargo: c.cargo }))
-    : [];
-
   const usuariosDisponibles = usuarios.length > 0
     ? usuarios
     : [];
 
   const cecoOptions = getCecoOptions();
   const ubicacionOptions = getUbicacionOptions();
+
+  // Check if no candidates available and not loading
+  const noCandidatesAvailable = !candidatosLoading && candidatosDisponibles.length === 0;
 
   return (
     <form
@@ -220,6 +218,13 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
         </div>
       )}
 
+      {noCandidatesAvailable && (
+        <div className="p-4 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg flex items-center space-x-2">
+          <Info className="w-4 h-4 flex-shrink-0" />
+          <span>No hay candidatos entrevistados disponibles para crear una solicitud. Complete una entrevista primero en la página de Candidatos.</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label htmlFor="candidato" className="block text-xs font-semibold text-gray-600 uppercase mb-1">Candidato *</label>
@@ -229,13 +234,20 @@ export default function FormSolicitud({ onSolicitudCreated, candidatos = [], usu
             onChange={(e) => setCandidatoId(e.target.value)}
             className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500"
             required
+            disabled={candidatosLoading || noCandidatesAvailable}
           >
-            <option value="">Seleccionar candidato...</option>
-            {candidatosDisponibles.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre} ({c.correo})
-              </option>
-            ))}
+            {candidatosLoading ? (
+              <option value="">Cargando candidatos...</option>
+            ) : (
+              <>
+                <option value="">Seleccionar candidato...</option>
+                {candidatosDisponibles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre} ({c.correo})
+                  </option>
+                ))}
+              </>
+            )}
           </select>
         </div>
 

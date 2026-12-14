@@ -1,25 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { AlertTriangle, Check, Copy, Loader2, X, Info, ChevronDown } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || '/api';
-
-/**
- * Obtiene el header de Authorization si hay token en la sesión
- */
-function getAuthHeader() {
-  try {
-    const session = localStorage.getItem('aquachile_session');
-    if (session) {
-      const user = JSON.parse(session);
-      if (user?.token) {
-        return { Authorization: `Bearer ${user.token}` };
-      }
-    }
-  } catch {
-    // Ignorar errores de parseo
-  }
-  return {};
-}
+import api from '../../api';
 
 export default function PreguntasIA({ solicitudId, onClose }) {
   const [preguntas, setPreguntas] = useState([]);
@@ -45,18 +26,7 @@ export default function PreguntasIA({ solicitudId, onClose }) {
     setSeleccionadas(new Set());
 
     try {
-      const headers = {
-        'Content-Type': 'application/json',
-        ...getAuthHeader(),
-      };
-
-      const res = await fetch(`${API_BASE}/ia/preguntas-entrevista`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ solicitud_id: solicitudId }),
-      });
-
-      const data = await res.json();
+      const data = await api.ia.preguntasEntrevista(solicitudId);
 
       if (!res.ok) {
         throw new Error(data.error || `Error HTTP ${res.status}`);

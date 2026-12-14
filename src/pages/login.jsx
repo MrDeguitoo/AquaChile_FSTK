@@ -22,17 +22,11 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
       if (!EMAIL_REGEX.test(email)) {
         throw new Error('Debe utilizar un correo corporativo institucional (@aquachile.cl)');
       }
 
-      login({
-        email,
-        role,
-        name: role === 'analista' ? 'Analista de Reclutamiento' : 'Psicólogo Evaluador',
-      });
+      await login(email, password);
 
       navigate('/dashboard');
     } catch (err) {

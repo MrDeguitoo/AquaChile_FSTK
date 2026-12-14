@@ -71,12 +71,7 @@ export default function PostulacionPage() {
         formData.append('cv', cvFile);
       }
 
-      const res = await fetch(`${API_BASE}/candidatos`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      const data = await res.json();
+      const data = await api.candidates.create(formData);
 
       if (!res.ok) {
         throw new Error(data.error || 'Error al crear candidato');
