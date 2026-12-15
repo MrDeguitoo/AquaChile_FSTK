@@ -41,7 +41,20 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Directorio de subidas configurable (para tests se puede sobrescribir con process.env.UPLOAD_DIR)
-const UPLOAD_DIR = process.env.UPLOAD_DIR || join(__dirname, '..', 'uploads');
+// En Vercel serverless, usamos /tmp que es el único directorio escribible
+const UPLOAD_DIR = process.env.UPLOAD_DIR || (process.env.VERCEL ? '/tmp/uploads' : join(__dirname, '..', 'uploads'));
+
+/**
+ * Determina el dominio de cookies para producción vs desarrollo
+ * En Vercel/producción: undefined (deja que el navegador use el dominio actual)
+ * En desarrollo: 'localhost' para compartir cookies entre puertos
+ */
+function getCookieDomain() {
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+    return undefined; // Same-site cookies work across subdomains automatically
+  }
+  return 'localhost'; // Desarrollo local: comparte cookie entre 5000 y 5173
+}
 
 /**
  * Helper para extraer mensaje de error (incluye AggregateError de pg-pool)
@@ -57,6 +70,8 @@ function getErrorMessage(error) {
 
 /**
  * Helper para validar y guardar archivo CV
+ * En Vercel (useTempFiles=true), el archivo viene en file.tempFilePath
+ * En local, el archivo viene en file.data
  */
 function saveCVFile(file) {
   const allowedTypes = ['.pdf', '.doc', '.docx'];
@@ -67,7 +82,14 @@ function saveCVFile(file) {
   const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
   const filename = `cv-${uniqueSuffix}${ext}`;
   const filepath = join(UPLOAD_DIR, filename);
-  writeFileSync(filepath, file.data);
+
+  // Vercel: file.tempFilePath existe cuando useTempFiles=true
+  if (file.tempFilePath) {
+    const fs = require('fs');
+    fs.copyFileSync(file.tempFilePath, filepath);
+  } else {
+    writeFileSync(filepath, file.data);
+  }
   return filename;
 }
 
@@ -80,19 +102,26 @@ export function createApp(injectedPool) {
   const app = express();
 
   // Pool de conexiones PostgreSQL (inyectado o creado por defecto)
-  const pool = injectedPool || new Pool({
+  // Prioridad: 1. Inyectado (tests/Vercel), 2. DATABASE_URL (Vercel/Producción), 3. Variables individuales (Desarrollo local)
+  const pool = injectedPool || (process.env.DATABASE_URL ? new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: process.env.DATABASE_URL?.includes('sslmode=require')
+      ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' }
+      : false,
+  }) : new Pool({
     user: process.env.DB_USER || 'postgres',
     host: process.env.DB_HOST || 'localhost',
     database: process.env.DB_NAME || 'aquachile_db',
     password: process.env.DB_PASSWORD || 'aquachile_secure_pass',
     port: process.env.DB_PORT || 5432,
-  });
+  }));
 
   // Make pool accessible via app.get('pool') for other modules
   app.set('pool', pool);
 
-  // Ensure uploads directory exists
-  if (!existsSync(UPLOAD_DIR)) {
+  // Ensure uploads directory exists (skip on Vercel since /tmp is ephemeral)
+  const isVercel = process.env.VERCEL === '1' || process.env.VERCEL === true;
+  if (!isVercel && !existsSync(UPLOAD_DIR)) {
     mkdirSync(UPLOAD_DIR, { recursive: true });
   }
 
@@ -103,17 +132,23 @@ export function createApp(injectedPool) {
   }));
   app.use(express.json());
   app.use(cookieParser());
-  app.use('/uploads', express.static(UPLOAD_DIR));
+
+  // Static file serving for uploads (only works locally, not on Vercel serverless)
+  if (!isVercel) {
+    app.use('/uploads', express.static(UPLOAD_DIR));
+  }
 
   // Initialize auth service with pool
   setPool(pool);
 
   // express-fileupload middleware (configuración idéntica a main)
+  // En Vercel usamos useTempFiles: true para escribir en /tmp (único directorio escribible)
   app.use(fileUpload({
     limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
     abortOnLimit: true,
     createParentPath: true,
-    useTempFiles: false,
+    useTempFiles: isVercel,
+    tempFileDir: isVercel ? '/tmp' : undefined,
     preserveExtension: true,
   }));
 
@@ -152,12 +187,13 @@ export function createApp(injectedPool) {
       await storeRefreshToken(user.id, refreshToken);
 
       // Set refresh token as httpOnly cookie
-      const isProd = process.env.NODE_ENV === 'production';
+      const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL;
+      const cookieDomain = getCookieDomain();
       res.cookie('refreshToken', refreshToken, {
         httpOnly: true,
         secure: isProd,
         sameSite: 'lax',
-        domain: 'localhost', // Share cookie across ports (5000, 5173)
+        domain: cookieDomain,
         maxAge: 7 * 24 * 60 * 60 * 1000 // 7 días
       });
 
@@ -190,12 +226,13 @@ export function createApp(injectedPool) {
       const rotated = await rotateRefreshToken(userId, refreshToken);
       if (!rotated) return res.status(401).json({ error: 'Refresh token inválido o revocado' });
 
-      const isProd = process.env.NODE_ENV === 'production';
+      const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL;
+      const cookieDomain = getCookieDomain();
       res.cookie('refreshToken', rotated.refreshToken, {
         httpOnly: true,
         secure: isProd,
         sameSite: 'lax',
-        domain: 'localhost', // Share cookie across ports (5000, 5173)
+        domain: cookieDomain,
         maxAge: 7 * 24 * 60 * 60 * 1000
       });
 
@@ -211,7 +248,9 @@ export function createApp(injectedPool) {
     try {
       const refreshToken = req.cookies?.refreshToken;
       if (refreshToken) await revokeRefreshToken(req.user.sub, refreshToken);
-      res.clearCookie('refreshToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', domain: 'localhost' });
+      const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL;
+      const cookieDomain = getCookieDomain();
+      res.clearCookie('refreshToken', { httpOnly: true, secure: isProd, sameSite: 'lax', domain: cookieDomain });
       res.json({ success: true });
     } catch (error) {
       console.error('Logout error:', error);
@@ -868,7 +907,8 @@ export function createApp(injectedPool) {
 
       // Obtener texto del CV
       let cvText = '';
-      if (candidato.cv_url) {
+      const isVercel = process.env.VERCEL === '1' || process.env.VERCEL === true;
+      if (candidato.cv_url && !isVercel) {
         try {
           const fs = await import('fs');
           const path = await import('path');
@@ -880,6 +920,8 @@ export function createApp(injectedPool) {
         } catch (pdfError) {
           console.warn('Error leyendo CV local:', pdfError.message);
         }
+      } else if (isVercel && candidato.cv_url) {
+        console.warn('Vercel: Saltando lectura de CV local (filesystem efímero). Usando Google Drive si está disponible.');
       }
 
       // Si no hay CV local, intentar desde Google Drive
@@ -954,10 +996,11 @@ export function createApp(injectedPool) {
       let mejorPuntaje = 0;
 
       // Analizar cada candidato (en producción esto se haría en batch o con caché)
+      const isVercel = process.env.VERCEL === '1' || process.env.VERCEL === true;
       for (const candidato of result.rows) {
         try {
           let cvText = '';
-          if (candidato.cv_url) {
+          if (candidato.cv_url && !isVercel) {
             try {
               const fs = await import('fs');
               const path = await import('path');
@@ -969,6 +1012,8 @@ export function createApp(injectedPool) {
             } catch (pdfError) {
               console.warn('Error leyendo CV local:', pdfError.message);
             }
+          } else if (isVercel && candidato.cv_url) {
+            console.warn('Vercel: Saltando lectura de CV local (filesystem efímero).');
           }
 
           if (!cvText && candidato.drive_cv_file_id) {
