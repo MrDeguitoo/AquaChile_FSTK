@@ -112,6 +112,12 @@ Responde SOLO el JSON con la clave "preguntas".`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
 
+  // DEBUG: Log environment variables
+  console.log('[DEBUG AI] AI_PROVIDER:', process.env.AI_PROVIDER);
+  console.log('[DEBUG AI] GEMINI_API_KEY length:', process.env.GEMINI_API_KEY?.length || 0);
+  console.log('[DEBUG AI] GEMINI_MODEL:', process.env.GEMINI_MODEL);
+  console.log('[DEBUG AI] OLLAMA_URL:', process.env.OLLAMA_URL);
+
   try {
     let preguntasValidas;
     let modeloUsado;
@@ -202,6 +208,13 @@ Responde SOLO el JSON con la clave "preguntas".`;
     };
   } catch (err) {
     clearTimeout(timeoutId);
+
+    // DEBUG: Log the actual error
+    console.error('[DEBUG AI] Error caught:', err);
+    console.error('[DEBUG AI] Error message:', err?.message);
+    console.error('[DEBUG AI] Error stack:', err?.stack);
+    console.error('[DEBUG AI] Error name:', err?.name);
+    console.error('[DEBUG AI] Error cause:', err?.cause);
 
     if (err instanceof AiError) throw err;
 
@@ -334,6 +347,13 @@ Responde SOLO el JSON con las claves: puntaje_potencial, fortalezas, areas_mejor
     };
   } catch (err) {
     clearTimeout(timeoutId);
+
+    // DEBUG: Log the actual error
+    console.error('[DEBUG AI] Error caught:', err);
+    console.error('[DEBUG AI] Error message:', err?.message);
+    console.error('[DEBUG AI] Error stack:', err?.stack);
+    console.error('[DEBUG AI] Error name:', err?.name);
+    console.error('[DEBUG AI] Error cause:', err?.cause);
 
     if (err instanceof AiError) throw err;
 
