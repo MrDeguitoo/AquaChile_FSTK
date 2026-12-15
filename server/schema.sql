@@ -27,7 +27,7 @@ CREATE TABLE candidatos (
     cv_url VARCHAR(255),
     drive_cv_file_id VARCHAR(255),
     comentarios TEXT,
-    fecha_reunion TIMESTAMP,
+    fecha_reunion TIMESTAMPTZ,
     estado VARCHAR(50) DEFAULT 'nuevo' CHECK (estado IN ('nuevo', 'entrevistado', 'cancelado', 'contratado', 'rechazado')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

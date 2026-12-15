@@ -32,10 +32,25 @@ export default function TablaCandidatosEnEspera({
     setCancelCandidate(null);
   };
 
+  // Parse date robustly handling both timezone-aware and naive timestamps
+  const parseFechaReunion = (fechaStr) => {
+    if (!fechaStr) return null;
+    const date = new Date(fechaStr);
+    // If the string has no timezone indicator (no Z, no +HH:MM, no -HH:MM),
+    // it's a naive timestamp - assume it's in LOCAL time (user's timezone)
+    const hasTimezone = /Z$|[+-]\d{2}:?\d{2}$/.test(fechaStr);
+    if (!hasTimezone) {
+      // Already parsed as local time by new Date(), which is what we want
+      return date;
+    }
+    // Has timezone - new Date() correctly parses as UTC and converts to local
+    return date;
+  };
+
   // Check if interview can be completed (fecha_reunion + 1 minute has passed)
   const canCompleteInterview = (cand) => {
     if (!cand.fecha_reunion) return false;
-    const fechaReunion = new Date(cand.fecha_reunion);
+    const fechaReunion = parseFechaReunion(cand.fecha_reunion);
     const bufferMs = 60 * 1000; // 1 minute buffer
     return now >= new Date(fechaReunion.getTime() + bufferMs);
   };
@@ -45,12 +60,9 @@ export default function TablaCandidatosEnEspera({
 
     setCompletingInterview(cand.id);
     try {
-      const updatedCandidate = await api.candidates.completeInterview(cand.id);
-      // Optimistic update - the parent component will refresh, but we can also trigger a callback
-      if (onCancelCandidate) {
-        // Trigger a refresh by calling fetchCandidatos in parent
-        window.dispatchEvent(new CustomEvent('candidatos-refresh'));
-      }
+      await api.candidates.completeInterview(cand.id);
+      // Trigger a refresh by calling fetchCandidatos in parent
+      window.dispatchEvent(new CustomEvent('candidatos-refresh'));
     } catch (err) {
       console.error('Error completando entrevista:', err);
       alert(`Error al completar entrevista: ${err.message}`);
@@ -68,9 +80,13 @@ export default function TablaCandidatosEnEspera({
 
   // Candidatos en espera: los que NO tienen fecha de entrevista (pendientes de agendar)
   // O los que tienen una fecha futura (ya agendados pero pendientes de realizar)
+  // O los que YA PASARON la fecha pero NO están entrevistados (necesitan completar)
   const candidatosEnEspera = candidatos.filter(c => {
     if (!c.fecha_reunion) return true; // Sin fecha = en espera de ser agendado
-    return new Date(c.fecha_reunion) >= now; // Fecha futura = agendado pero pendiente
+    const fechaReunion = parseFechaReunion(c.fecha_reunion);
+    const isFuture = fechaReunion >= now;
+    const isPastButPending = fechaReunion < now && c.estado !== 'entrevistado';
+    return isFuture || isPastButPending;
   });
 
   return (

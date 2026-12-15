@@ -71,11 +71,7 @@ export default function PostulacionPage() {
         formData.append('cv', cvFile);
       }
 
-      const data = await api.candidates.create(formData);
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Error al crear candidato');
-      }
+      const data = await api.candidates.createPublic(formData);
 
       // Upload CV to Google Drive if provided
       if (cvFile) {

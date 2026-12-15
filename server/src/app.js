@@ -334,6 +334,60 @@ export function createApp(injectedPool) {
     }
   });
 
+  // POST /api/postulaciones - Crear postulación pública (sin autenticación)
+  // Endpoint para que candidatos externos postulen desde la página pública
+  app.post('/api/postulaciones', async (req, res) => {
+    try {
+      const { nombre, email, cargo, familia_cargo, rut, comentarios, fecha_reunion } = req.body;
+
+      // Validar campos obligatorios
+      if (!rut || !rut.trim()) {
+        return res.status(400).json({ error: 'El RUT es obligatorio' });
+      }
+      if (!nombre || !nombre.trim()) {
+        return res.status(400).json({ error: 'El nombre es obligatorio' });
+      }
+      if (!email || !email.trim()) {
+        return res.status(400).json({ error: 'El correo es obligatorio' });
+      }
+      if (!cargo || !cargo.trim()) {
+        return res.status(400).json({ error: 'El cargo es obligatorio' });
+      }
+      if (!familia_cargo || !familia_cargo.trim()) {
+        return res.status(400).json({ error: 'La familia de cargo es obligatoria' });
+      }
+
+      // Handle file upload
+      let cv_adjunto = null;
+      if (req.files && req.files.cv) {
+        const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
+        try {
+          cv_adjunto = saveCVFile(cvFile);
+        } catch (fileError) {
+          return res.status(400).json({ error: fileError.message });
+        }
+      }
+
+      // Let the DEFAULT 'nuevo' handle estado (avoids check constraint issues)
+      const result = await pool.query(
+        `INSERT INTO candidatos (rut, nombre, email, cargo, familia_cargo, cv_url, comentarios, fecha_reunion)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [rut.trim(), nombre.trim(), email.trim(), cargo.trim(), familia_cargo.trim(), cv_adjunto, comentarios || null, fecha_reunion || null]
+      );
+
+      res.status(201).json(result.rows[0]);
+    } catch (error) {
+      console.error('Error al crear postulación:', error);
+      // Manejar error de duplicado de RUT o email
+      if (error.code === '23505') {
+        const field = error.constraint?.includes('rut') ? 'RUT' : 'email';
+        return res.status(409).json({ error: `El ${field} ya está registrado` });
+      }
+      res.status(500).json({ error: getErrorMessage(error) });
+    }
+  });
+
   // DELETE /api/candidatos/:id - Eliminar candidato
   app.delete('/api/candidatos/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
@@ -701,8 +755,8 @@ export function createApp(injectedPool) {
   // ENDPOINTS USUARIOS
   // ============================================
 
-  // GET /api/usuarios - Listar usuarios
-  app.get('/api/usuarios', verifyToken, requireRole('admin'), async (req, res) => {
+  // GET /api/usuarios - Listar usuarios (analistas también necesitan ver usuarios para crear solicitudes)
+  app.get('/api/usuarios', verifyToken, requireRole('admin', 'analista'), async (req, res) => {
     try {
       const result = await pool.query('SELECT * FROM usuarios ORDER BY nombre');
       res.json(result.rows);

@@ -121,6 +121,10 @@ export const api = {
       method: 'POST',
       body: formData,
     }),
+    createPublic: (formData) => fetchApi('/postulaciones', {
+      method: 'POST',
+      body: formData,
+    }),
     update: (id, formData) => fetchApi(`/candidatos/${id}`, {
       method: 'PUT',
       body: formData,

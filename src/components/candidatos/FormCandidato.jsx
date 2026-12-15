@@ -10,6 +10,16 @@ const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 // Email normal (cualquier formato válido)
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
+// Convert Date to datetime-local format (YYYY-MM-DDTHH:MM) in LOCAL time
+function toDatetimeLocal(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
 const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, candidateToEdit = null, onClearSelection }, ref) {
   const formRef = useRef(null);
 
@@ -40,7 +50,7 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
       setCargo(candidateToEdit.cargo || '');
       setFamiliaCargo(candidateToEdit.familia_cargo || '');
       setComentarios(candidateToEdit.comentarios || ''); // Mantener comentarios existentes
-      setFechaReunion(candidateToEdit.fecha_reunion ? new Date(candidateToEdit.fecha_reunion).toISOString().slice(0, 16) : '');
+      setFechaReunion(candidateToEdit.fecha_reunion ? toDatetimeLocal(new Date(candidateToEdit.fecha_reunion)) : '');
       setCvFile(null);
       setSendConfirmationEmail(true);
       setIsExpanded(true); // Expandir formulario al recibir datos
@@ -89,7 +99,15 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
       formData.append('familia_cargo', familiaCargo.trim());
       formData.append('comentarios', comentarios.trim());
       if (fechaReunion) {
-        formData.append('fecha_reunion', fechaReunion);
+        // Convert datetime-local (naive) to ISO string with local timezone offset
+        // e.g., "2026-12-14T22:16" -> "2026-12-14T22:16:00-03:00" (for Chile)
+        const localDate = new Date(fechaReunion);
+        const offsetMinutes = -localDate.getTimezoneOffset();
+        const sign = offsetMinutes >= 0 ? '+' : '-';
+        const pad = (n) => String(Math.abs(n)).padStart(2, '0');
+        const offsetStr = `${sign}${pad(Math.floor(Math.abs(offsetMinutes) / 60))}:${pad(Math.abs(offsetMinutes) % 60)}`;
+        const isoWithTZ = `${fechaReunion}:00${offsetStr}`;
+        formData.append('fecha_reunion', isoWithTZ);
       }
       if (cvFile) {
         console.log('[DEBUG] Adding CV to FormData:', cvFile.name, cvFile.size, cvFile.type);
