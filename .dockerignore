@@ -1,0 +1,35 @@
+# Dependencies
+node_modules
+server/node_modules
+
+# Git
+.git
+.gitignore
+
+# Build output (built in container)
+dist
+
+# Environment files
+.env
+.env.*
+.vercel
+
+# Logs
+*.log
+*.txt
+
+# Uploads (use volume or cloud storage)
+uploads
+
+# IDE
+.vscode
+.idea
+
+# Coverage
+coverage
+.nyc_output
+
+# Docker/Deploy config
+Dockerfile
+fly.toml
+.dockerignore
