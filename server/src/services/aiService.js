@@ -50,8 +50,13 @@ export const CRITERIOS = [
   'Sin datos personales del candidato'
 ];
 
-// Advertencia exportada
-export const ADVERTENCIA = 'Son sugerencias de un modelo de IA local, pueden contener errores o sesgos, requieren revisión humana y no constituyen una decisión de contratación o descarte.';
+// Advertencia genérica (sin distinguir modelo)
+function getAdvertencia() {
+  return 'Son sugerencias generadas por IA, pueden contener errores o sesgos, requieren revisión humana y no constituyen una decisión de contratación o descarte.';
+}
+
+// Export compatible con tests
+export const ADVERTENCIA = getAdvertencia();
 
 /**
  * Error personalizado para el servicio de IA
@@ -201,7 +206,7 @@ Responde SOLO el JSON con la clave "preguntas".`;
     return {
       preguntas: preguntasValidas,
       criterios: CRITERIOS,
-      advertencia: ADVERTENCIA,
+      advertencia: getAdvertencia(),
       modelo: modeloUsado,
       requiere_revision_humana: true,
       generado_en: new Date().toISOString()
@@ -342,6 +347,7 @@ Responde SOLO el JSON con las claves: puntaje_potencial, fortalezas, areas_mejor
       areas_mejora: Array.isArray(content.areas_mejora) ? content.areas_mejora.slice(0, 3) : [],
       resumen_ejecutivo: String(content.resumen_ejecutivo || '').slice(0, 500),
       recomendacion,
+      advertencia: getAdvertencia(),
       modelo: modeloUsado,
       generado_en: new Date().toISOString()
     };
