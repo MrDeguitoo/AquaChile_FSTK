@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Users, Clock, AlertCircle, CheckCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import MejorCandidatoCard from '../components/dashboard/MejorCandidatoCard';
-
-const API_BASE = import.meta.env.VITE_API_BASE || '/api';
+import api from '../api';
 
 function StatCardSkeleton() {
   return (
@@ -47,9 +46,7 @@ export default function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/dashboard/stats`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
+      const data = await api.dashboard.getStats();
       setStats(data);
     } catch (err) {
       console.error('Error al cargar métricas:', err);

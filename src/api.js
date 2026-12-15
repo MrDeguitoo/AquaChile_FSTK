@@ -1,13 +1,36 @@
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
+const TOKEN_KEY = 'aq_access_token';
+
 /**
- * Generic fetch wrapper with error handling
+ * Global silent refresh function (outside React component)
  */
-async function fetchApi(endpoint, options = {}) {
+async function trySilentRefreshGlobal() {
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include'
+    });
+    if (res.ok) {
+      const { accessToken } = await res.json();
+      localStorage.setItem(TOKEN_KEY, accessToken);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+/**
+ * Generic fetch wrapper with error handling, auth header, timeout, retry, and 401 handling
+ */
+async function fetchApi(endpoint, options = {}, retryCount = 0) {
   const url = `${API_BASE}${endpoint}`;
+  const token = localStorage.getItem(TOKEN_KEY);
+
   const defaultOptions = {
     headers: {
       'Content-Type': 'application/json',
+      ...(token && { 'Authorization': `Bearer ${token}` }),
     },
   };
 
@@ -18,42 +41,102 @@ async function fetchApi(endpoint, options = {}) {
     delete config.headers['Content-Type'];
   }
 
+  // Add timeout and AbortController
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
+  config.signal = controller.signal;
+
   try {
     const response = await fetch(url, config);
-    const data = await response.json();
+    clearTimeout(timeoutId);
 
-    if (!response.ok) {
-      throw new Error(data.error || `HTTP ${response.status}: ${response.statusText}`);
+    // Handle 401 - try silent refresh and retry once
+    if (response.status === 401 && retryCount === 0) {
+      const refreshed = await trySilentRefreshGlobal();
+      if (refreshed) {
+        // Retry original request with new token
+        const newToken = localStorage.getItem(TOKEN_KEY);
+        const retryConfig = {
+          ...config,
+          headers: { ...config.headers, 'Authorization': `Bearer ${newToken}` }
+        };
+        const retryResponse = await fetch(url, retryConfig);
+        return handleResponse(retryResponse);
+      } else {
+        // Refresh failed - redirect to login
+        window.location.href = '/login';
+        throw new Error('Sesión expirada');
+      }
     }
 
-    return data;
+    return handleResponse(response);
   } catch (error) {
+    clearTimeout(timeoutId);
+    if (error.name === 'AbortError') throw new Error('Timeout: la petición tardó demasiado');
+
+    // Retry on network errors (exponential backoff, max 3 retries)
+    if (retryCount < 3 && (error instanceof TypeError || error.message.includes('NetworkError'))) {
+      const delay = Math.min(1000 * Math.pow(2, retryCount), 10000); // 1s, 2s, 4s, max 10s
+      await new Promise(resolve => setTimeout(resolve, delay));
+      return fetchApi(endpoint, options, retryCount + 1);
+    }
+
     console.error(`API Error (${endpoint}):`, error);
     throw error;
   }
 }
 
+async function handleResponse(response) {
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `HTTP ${response.status}: ${response.statusText}`);
+  }
+
+  return data;
+}
+
 export const api = {
+  // ============================================
+  // AUTH
+  // ============================================
+  auth: {
+    login: (email, password) => fetchApi('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+    logout: () => fetchApi('/auth/logout', { method: 'POST', credentials: 'include' }),
+    refresh: () => fetchApi('/auth/refresh', { method: 'POST', credentials: 'include' }),
+  },
+
   // ============================================
   // CANDIDATES
   // ============================================
   candidates: {
-    list: () => fetchApi('/candidatos'),
+    list: (params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      return fetchApi(`/candidatos${query ? `?${query}` : ''}`);
+    },
     create: (formData) => fetchApi('/candidatos', {
       method: 'POST',
       body: formData,
     }),
-    // Update existing candidate (for interview scheduling)
+    createPublic: (formData) => fetchApi('/postulaciones', {
+      method: 'POST',
+      body: formData,
+    }),
     update: (id, formData) => fetchApi(`/candidatos/${id}`, {
       method: 'PUT',
       body: formData,
     }),
-    // Cancel interview with reason
     cancel: (id, reason) => fetchApi(`/candidatos/${id}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
-    // Upload CV to Google Drive
+    completeInterview: (id) => fetchApi(`/candidatos/${id}/complete-interview`, {
+      method: 'POST',
+    }),
+    listAvailableForSolicitud: () => fetchApi('/candidatos?availableForSolicitud=true'),
     uploadCV: (candidateId, file) => {
       const formData = new FormData();
       formData.append('cv', file);
@@ -63,7 +146,6 @@ export const api = {
         body: formData,
       });
     },
-    // Delete candidate
     delete: (id) => fetchApi(`/candidatos/${id}`, {
       method: 'DELETE',
     }),
@@ -81,6 +163,13 @@ export const api = {
     updateStatus: (id, estado) => fetchApi(`/solicitudes/${id}`, {
       method: 'PUT',
       body: JSON.stringify({ estado }),
+    }),
+    update: (id, data) => fetchApi(`/solicitudes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+    delete: (id) => fetchApi(`/solicitudes/${id}`, {
+      method: 'DELETE',
     }),
   },
 
@@ -106,31 +195,22 @@ export const api = {
   // EMAIL (RESEND)
   // ============================================
   email: {
-    // Send generic email
     send: (data) => fetchApi('/email/send', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-
-    // Send candidate confirmation email
     sendCandidateConfirmation: (candidate) => fetchApi('/email/candidate-confirmation', {
       method: 'POST',
       body: JSON.stringify({ candidate }),
     }),
-
-    // Send solicitud notification to analista
     sendSolicitudNotification: (solicitud, analista, candidato) => fetchApi('/email/solicitud-notification', {
       method: 'POST',
       body: JSON.stringify({ solicitud, analista, candidato }),
     }),
-
-    // Send status update notification
     sendStatusUpdate: (solicitud, oldStatus, newStatus, candidato, analista) => fetchApi('/email/status-update', {
       method: 'POST',
       body: JSON.stringify({ solicitud, oldStatus, newStatus, candidato, analista }),
     }),
-
-    // Send evaluation scheduled confirmation
     sendEvaluationScheduled: (solicitud, eventDetails, candidato, analista) => fetchApi('/email/evaluation-scheduled', {
       method: 'POST',
       body: JSON.stringify({ solicitud, eventDetails, candidato, analista }),
@@ -141,19 +221,14 @@ export const api = {
   // GOOGLE CALENDAR
   // ============================================
   calendar: {
-    // Create generic event
     createEvent: (eventData) => fetchApi('/calendar/events', {
       method: 'POST',
       body: JSON.stringify(eventData),
     }),
-
-    // Create evaluation event from solicitud data
     createEvaluationEvent: (data) => fetchApi('/calendar/evaluation', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-
-    // List upcoming events
     listEvents: (params = {}) => {
       const query = new URLSearchParams();
       if (params.timeMin) query.append('timeMin', params.timeMin);
@@ -162,25 +237,19 @@ export const api = {
       if (params.calendarId) query.append('calendarId', params.calendarId);
       return fetchApi(`/calendar/events?${query.toString()}`);
     },
-
-    // Get specific event
     getEvent: (id, calendarId) => {
       const query = calendarId ? `?calendarId=${calendarId}` : '';
       return fetchApi(`/calendar/events/${id}${query}`);
     },
-
-    // Update event
     updateEvent: (id, data) => fetchApi(`/calendar/events/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
-
-    // Delete event
     deleteEvent: (id, calendarId) => {
       const query = calendarId ? `?calendarId=${calendarId}` : '';
       return fetchApi(`/calendar/events/${id}${query}`, {
         method: 'DELETE',
-      });
+      })
     },
   },
 
@@ -188,7 +257,6 @@ export const api = {
   // GOOGLE DRIVE
   // ============================================
   drive: {
-    // Upload file
     uploadFile: (file, folderId) => {
       const formData = new FormData();
       formData.append('file', file);
@@ -198,8 +266,6 @@ export const api = {
         body: formData,
       });
     },
-
-    // Upload candidate CV
     uploadCandidateCV: (candidateData, file) => {
       console.log('[DEBUG API] uploadCandidateCV called:', candidateData?.id, file?.name, file?.size);
       const formData = new FormData();
@@ -210,32 +276,37 @@ export const api = {
         body: formData,
       });
     },
-
-    // Get file link
     getFileLink: (fileId, anyoneWithLink = true) => {
       const query = anyoneWithLink ? '' : '?anyoneWithLink=false';
       return fetchApi(`/drive/files/${fileId}${query}`);
     },
-
-    // Delete file
     deleteFile: (fileId) => fetchApi(`/drive/files/${fileId}`, {
       method: 'DELETE',
     }),
-
-    // Create folder
     createFolder: (name, parentId) => fetchApi('/drive/folders', {
       method: 'POST',
       body: JSON.stringify({ name, parentId }),
     }),
-
-    // List files in folder
     listFiles: (folderId, maxResults) => {
       const query = maxResults ? `?maxResults=${maxResults}` : '';
       return fetchApi(`/drive/folders/${folderId}/files${query}`);
     },
-
-    // Check Drive connection health
     checkHealth: () => fetchApi('/drive/health'),
+  },
+
+  // ============================================
+  // IA (AI)
+  // ============================================
+  ia: {
+    preguntasEntrevista: (solicitud_id) => fetchApi('/ia/preguntas-entrevista', {
+      method: 'POST',
+      body: JSON.stringify({ solicitud_id }),
+    }),
+    analizarCV: (candidato_id) => fetchApi('/ia/analizar-cv', {
+      method: 'POST',
+      body: JSON.stringify({ candidato_id }),
+    }),
+    mejorCandidato: () => fetchApi('/ia/mejor-candidato'),
   },
 
   // ============================================
@@ -244,7 +315,6 @@ export const api = {
   health: {
     check: () => fetchApi('/health'),
   },
-
-  };
+};
 
 export default api;

@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Initialize Resend only if API key is configured
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 // TEMPORAL: onboarding@resend.dev para testear sin dominio verificado
 // NOTA: Solo permite enviar al email verificado de la cuenta Resend
 const FROM_EMAIL = 'onboarding@resend.dev';
@@ -16,6 +17,10 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
  * @returns {Promise<Object>} Resend response
  */
 export async function sendEmail({ to, subject, html, text }) {
+  if (!resend) {
+    console.warn('Resend API key not configured - skipping email send');
+    return { success: false, error: 'Email service not configured' };
+  }
   try {
     const data = await resend.emails.send({
       from: FROM_EMAIL,

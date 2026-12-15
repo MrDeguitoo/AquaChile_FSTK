@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Calendar, XCircle, Eye, Trash2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Calendar, XCircle, Eye, Trash2, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import CancelModal from './CancelModal';
+import api from '../../api';
 
 export default function TablaCandidatosEnEspera({
   candidatos,
@@ -11,6 +12,14 @@ export default function TablaCandidatosEnEspera({
   user,
 }) {
   const [cancelCandidate, setCancelCandidate] = useState(null);
+  const [completingInterview, setCompletingInterview] = useState(null); // candidate id being completed
+  const [now, setNow] = useState(new Date());
+
+  // Update current time every 10 seconds for real-time 1-minute buffer check
+  useEffect(() => {
+    const interval = setInterval(() => setNow(new Date()), 10000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleCancelClick = (cand) => {
     setCancelCandidate(cand);
@@ -23,12 +32,61 @@ export default function TablaCandidatosEnEspera({
     setCancelCandidate(null);
   };
 
-  const now = new Date();
+  // Parse date robustly handling both timezone-aware and naive timestamps
+  const parseFechaReunion = (fechaStr) => {
+    if (!fechaStr) return null;
+    const date = new Date(fechaStr);
+    // If the string has no timezone indicator (no Z, no +HH:MM, no -HH:MM),
+    // it's a naive timestamp - assume it's in LOCAL time (user's timezone)
+    const hasTimezone = /Z$|[+-]\d{2}:?\d{2}$/.test(fechaStr);
+    if (!hasTimezone) {
+      // Already parsed as local time by new Date(), which is what we want
+      return date;
+    }
+    // Has timezone - new Date() correctly parses as UTC and converts to local
+    return date;
+  };
+
+  // Check if interview can be completed (fecha_reunion + 1 minute has passed)
+  const canCompleteInterview = (cand) => {
+    if (!cand.fecha_reunion) return false;
+    const fechaReunion = parseFechaReunion(cand.fecha_reunion);
+    const bufferMs = 60 * 1000; // 1 minute buffer
+    return now >= new Date(fechaReunion.getTime() + bufferMs);
+  };
+
+  const handleCompleteInterview = async (cand) => {
+    if (!canCompleteInterview(cand)) return;
+
+    setCompletingInterview(cand.id);
+    try {
+      await api.candidates.completeInterview(cand.id);
+      // Trigger a refresh by calling fetchCandidatos in parent
+      window.dispatchEvent(new CustomEvent('candidatos-refresh'));
+    } catch (err) {
+      console.error('Error completando entrevista:', err);
+      alert(`Error al completar entrevista: ${err.message}`);
+    } finally {
+      setCompletingInterview(null);
+    }
+  };
+
+  const handleCancelComplete = async (reason) => {
+    if (cancelCandidate && onCancelCandidate) {
+      await onCancelCandidate(cancelCandidate.id, reason);
+    }
+    setCancelCandidate(null);
+  };
+
   // Candidatos en espera: los que NO tienen fecha de entrevista (pendientes de agendar)
   // O los que tienen una fecha futura (ya agendados pero pendientes de realizar)
+  // O los que YA PASARON la fecha pero NO están entrevistados (necesitan completar)
   const candidatosEnEspera = candidatos.filter(c => {
     if (!c.fecha_reunion) return true; // Sin fecha = en espera de ser agendado
-    return new Date(c.fecha_reunion) >= now; // Fecha futura = agendado pero pendiente
+    const fechaReunion = parseFechaReunion(c.fecha_reunion);
+    const isFuture = fechaReunion >= now;
+    const isPastButPending = fechaReunion < now && c.estado !== 'entrevistado';
+    return isFuture || isPastButPending;
   });
 
   return (
@@ -53,6 +111,7 @@ export default function TablaCandidatosEnEspera({
               <th className="p-3.5">Familia</th>
               <th className="p-3.5 text-center">CV</th>
               <th className="p-3.5">Fecha Entrevista</th>
+              <th className="p-3.5 text-center">Estado</th>
               <th className="p-3.5 text-center">Comentarios</th>
               <th className="p-3.5 text-center">Acciones</th>
             </tr>
@@ -60,7 +119,7 @@ export default function TablaCandidatosEnEspera({
           <tbody className="divide-y divide-gray-100">
             {candidatosEnEspera.length === 0 && (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-gray-400">
+                <td colSpan={9} className="p-6 text-center text-gray-400">
                   No hay candidatos en espera de entrevista.
                 </td>
               </tr>
@@ -124,6 +183,17 @@ export default function TablaCandidatosEnEspera({
                     )}
                   </td>
                   <td className="p-3.5 text-center">
+                    {cand.fecha_reunion ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                        Agendado
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                        Pendiente
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-3.5 text-center">
                     {hasComments ? (
                       <button
                         type="button"
@@ -158,6 +228,37 @@ export default function TablaCandidatosEnEspera({
                       >
                         <span>{isSelected ? 'Deseleccionar' : 'Editar'}</span>
                       </button>
+                      {cand.fecha_reunion && canCompleteInterview(cand) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCompleteInterview(cand);
+                          }}
+                          disabled={completingInterview === cand.id}
+                          aria-label={`Completar entrevista de ${cand.nombre}`}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center space-x-1 bg-green-600 text-white hover:bg-green-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                          title="Completar entrevista"
+                        >
+                          {completingInterview === cand.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Completando...</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Completar Entrevista</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      {cand.fecha_reunion && !canCompleteInterview(cand) && (
+                        <span className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-400 bg-gray-100 flex items-center space-x-1" title="La entrevista aún no ha finalizado (espera 1 min después de la hora)">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          <span>Esperando...</span>
+                        </span>
+                      )}
                       {cand.fecha_reunion && (
                         <button
                           type="button"

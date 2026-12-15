@@ -1,12 +1,16 @@
 import express from 'express';
 import cors from 'cors';
 import fileUpload from 'express-fileupload';
+import cookieParser from 'cookie-parser';
 import pg from 'pg';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join, extname } from 'path';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { generarPreguntasEntrevista, analizarCVPotencial, AiError } from './services/aiService.js';
+import { hashPassword, comparePassword, generateAccessToken, generateRefreshToken, storeRefreshToken, verifyRefreshToken, revokeRefreshToken, rotateRefreshToken, setPool } from './services/auth.js';
+import { verifyToken, requireRole } from './middleware/auth.js';
+import jwt from 'jsonwebtoken';
 // pdf-parse v2 uses ESM with PDFParse class
 let PDFParse;
 async function getPDFParse() {
@@ -93,9 +97,16 @@ export function createApp(injectedPool) {
   }
 
   // Middleware
-  app.use(cors());
+  app.use(cors({
+    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    credentials: true
+  }));
   app.use(express.json());
+  app.use(cookieParser());
   app.use('/uploads', express.static(UPLOAD_DIR));
+
+  // Initialize auth service with pool
+  setPool(pool);
 
   // express-fileupload middleware (configuración idéntica a main)
   app.use(fileUpload({
@@ -120,11 +131,100 @@ export function createApp(injectedPool) {
   });
 
   // ============================================
+  // AUTH ENDPOINTS
+  // ============================================
+
+  // POST /api/auth/login - Login con email y password
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const { email, password } = req.body;
+      if (!email || !password) return res.status(400).json({ error: 'Email y password requeridos' });
+
+      const result = await pool.query(`SELECT * FROM usuarios WHERE email = $1`, [email]);
+      if (result.rows.length === 0) return res.status(401).json({ error: 'Credenciales inválidas' });
+
+      const user = result.rows[0];
+      const valid = await comparePassword(password, user.password);
+      if (!valid) return res.status(401).json({ error: 'Credenciales inválidas' });
+
+      const accessToken = generateAccessToken({ id: user.id, email: user.email, rol: user.rol, nombre: user.nombre });
+      const refreshToken = generateRefreshToken(user.id);
+      await storeRefreshToken(user.id, refreshToken);
+
+      // Set refresh token as httpOnly cookie
+      const isProd = process.env.NODE_ENV === 'production';
+      res.cookie('refreshToken', refreshToken, {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: 'lax',
+        domain: 'localhost', // Share cookie across ports (5000, 5173)
+        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 días
+      });
+
+      res.json({
+        accessToken,
+        user: { id: user.id, nombre: user.nombre, email: user.email, rol: user.rol }
+      });
+    } catch (error) {
+      console.error('Login error:', error);
+      res.status(500).json({ error: 'Error interno' });
+    }
+  });
+
+  // POST /api/auth/refresh - Refresh access token using refresh token
+  app.post('/api/auth/refresh', async (req, res) => {
+    try {
+      const refreshToken = req.cookies?.refreshToken || req.body.refreshToken;
+      if (!refreshToken) return res.status(401).json({ error: 'Refresh token requerido' });
+
+      // Extract user ID from refresh token
+      let userId;
+      try {
+        const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+        if (payload.type !== 'refresh') return res.status(401).json({ error: 'Token inválido' });
+        userId = payload.sub;
+      } catch {
+        return res.status(401).json({ error: 'Refresh token inválido' });
+      }
+
+      const rotated = await rotateRefreshToken(userId, refreshToken);
+      if (!rotated) return res.status(401).json({ error: 'Refresh token inválido o revocado' });
+
+      const isProd = process.env.NODE_ENV === 'production';
+      res.cookie('refreshToken', rotated.refreshToken, {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: 'lax',
+        domain: 'localhost', // Share cookie across ports (5000, 5173)
+        maxAge: 7 * 24 * 60 * 60 * 1000
+      });
+
+      res.json({ accessToken: rotated.accessToken, user: { id: userId } });
+    } catch (error) {
+      console.error('Refresh error:', error);
+      res.status(500).json({ error: 'Error renovando token' });
+    }
+  });
+
+  // POST /api/auth/logout - Logout and revoke refresh token
+  app.post('/api/auth/logout', verifyToken, async (req, res) => {
+    try {
+      const refreshToken = req.cookies?.refreshToken;
+      if (refreshToken) await revokeRefreshToken(req.user.sub, refreshToken);
+      res.clearCookie('refreshToken', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', domain: 'localhost' });
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Logout error:', error);
+      res.status(500).json({ error: 'Error en logout' });
+    }
+  });
+
+  // ============================================
   // ENDPOINTS DEL DASHBOARD
   // ============================================
 
   // GET /api/dashboard/stats - Estadísticas para el dashboard
-  app.get('/api/dashboard/stats', async (req, res) => {
+  app.get('/api/dashboard/stats', verifyToken, async (req, res) => {
     try {
       const totalCandidatosResult = await pool.query('SELECT COUNT(*) FROM candidatos');
       const pendientesResult = await pool.query("SELECT COUNT(*) FROM solicitudes WHERE estado = 'Pendiente'");
@@ -148,10 +248,44 @@ export function createApp(injectedPool) {
   // ENDPOINTS CANDIDATOS
   // ============================================
 
-  // GET /api/candidatos - Listar todos los candidatos
-  app.get('/api/candidatos', async (req, res) => {
+  // GET /api/candidatos - Listar todos los candidatos con filtros
+  // Query params:
+  //   - estado: filtrar por estado (nuevo, entrevistado, cancelado, contratado, rechazado)
+  //   - availableForSolicitud: true -> solo candidatos con estado='entrevistado' SIN solicitud pendiente/en proceso
+  app.get('/api/candidatos', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
-      const result = await pool.query('SELECT * FROM candidatos ORDER BY created_at DESC');
+      const { estado, availableForSolicitud } = req.query;
+
+      let query = 'SELECT * FROM candidatos';
+      const params = [];
+      const conditions = [];
+
+      if (availableForSolicitud === 'true') {
+        // Candidatos en estado 'entrevistado' que NO tienen solicitud en estado Pendiente o En Proceso
+        query = `
+          SELECT c.*
+          FROM candidatos c
+          WHERE c.estado = 'entrevistado'
+          AND NOT EXISTS (
+            SELECT 1 FROM solicitudes s
+            WHERE s.candidato_id = c.id
+            AND s.estado IN ('Pendiente', 'En Proceso')
+          )
+          ORDER BY c.created_at DESC
+        `;
+      } else {
+        if (estado) {
+          conditions.push(`estado = $${params.length + 1}`);
+          params.push(estado);
+        }
+
+        if (conditions.length > 0) {
+          query += ' WHERE ' + conditions.join(' AND ');
+        }
+        query += ' ORDER BY created_at DESC';
+      }
+
+      const result = await pool.query(query, params);
       res.json(result.rows);
     } catch (error) {
       console.error('Error al obtener candidatos:', error);
@@ -161,7 +295,7 @@ export function createApp(injectedPool) {
   });
 
   // POST /api/candidatos - Crear nuevo candidato
-  app.post('/api/candidatos', async (req, res) => {
+  app.post('/api/candidatos', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { nombre, email, cargo, familia_cargo, rut, comentarios, fecha_reunion } = req.body;
 
@@ -200,8 +334,62 @@ export function createApp(injectedPool) {
     }
   });
 
+  // POST /api/postulaciones - Crear postulación pública (sin autenticación)
+  // Endpoint para que candidatos externos postulen desde la página pública
+  app.post('/api/postulaciones', async (req, res) => {
+    try {
+      const { nombre, email, cargo, familia_cargo, rut, comentarios, fecha_reunion } = req.body;
+
+      // Validar campos obligatorios
+      if (!rut || !rut.trim()) {
+        return res.status(400).json({ error: 'El RUT es obligatorio' });
+      }
+      if (!nombre || !nombre.trim()) {
+        return res.status(400).json({ error: 'El nombre es obligatorio' });
+      }
+      if (!email || !email.trim()) {
+        return res.status(400).json({ error: 'El correo es obligatorio' });
+      }
+      if (!cargo || !cargo.trim()) {
+        return res.status(400).json({ error: 'El cargo es obligatorio' });
+      }
+      if (!familia_cargo || !familia_cargo.trim()) {
+        return res.status(400).json({ error: 'La familia de cargo es obligatoria' });
+      }
+
+      // Handle file upload
+      let cv_adjunto = null;
+      if (req.files && req.files.cv) {
+        const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
+        try {
+          cv_adjunto = saveCVFile(cvFile);
+        } catch (fileError) {
+          return res.status(400).json({ error: fileError.message });
+        }
+      }
+
+      // Let the DEFAULT 'nuevo' handle estado (avoids check constraint issues)
+      const result = await pool.query(
+        `INSERT INTO candidatos (rut, nombre, email, cargo, familia_cargo, cv_url, comentarios, fecha_reunion)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [rut.trim(), nombre.trim(), email.trim(), cargo.trim(), familia_cargo.trim(), cv_adjunto, comentarios || null, fecha_reunion || null]
+      );
+
+      res.status(201).json(result.rows[0]);
+    } catch (error) {
+      console.error('Error al crear postulación:', error);
+      // Manejar error de duplicado de RUT o email
+      if (error.code === '23505') {
+        const field = error.constraint?.includes('rut') ? 'RUT' : 'email';
+        return res.status(409).json({ error: `El ${field} ya está registrado` });
+      }
+      res.status(500).json({ error: getErrorMessage(error) });
+    }
+  });
+
   // DELETE /api/candidatos/:id - Eliminar candidato
-  app.delete('/api/candidatos/:id', async (req, res) => {
+  app.delete('/api/candidatos/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const result = await pool.query(
@@ -218,8 +406,55 @@ export function createApp(injectedPool) {
     }
   });
 
+  // POST /api/candidatos/:id/complete-interview - Completar entrevista (cambia estado a 'entrevistado')
+  app.post('/api/candidatos/:id/complete-interview', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      // Get candidate
+      const candidateResult = await pool.query(
+        'SELECT * FROM candidatos WHERE id = $1',
+        [id]
+      );
+
+      if (candidateResult.rows.length === 0) {
+        return res.status(404).json({ error: 'Candidato no encontrado' });
+      }
+
+      const candidate = candidateResult.rows[0];
+
+      // Check if fecha_reunion exists and has passed (with 1 minute buffer)
+      if (!candidate.fecha_reunion) {
+        return res.status(400).json({ error: 'El candidato no tiene fecha de entrevista programada' });
+      }
+
+      const fechaReunion = new Date(candidate.fecha_reunion);
+      const now = new Date();
+      const bufferMs = 60 * 1000; // 1 minute buffer
+
+      if (now < new Date(fechaReunion.getTime() + bufferMs)) {
+        return res.status(400).json({
+          error: 'La entrevista aún no ha finalizado',
+          fechaReunion: fechaReunion.toISOString(),
+          bufferEnd: new Date(fechaReunion.getTime() + bufferMs).toISOString()
+        });
+      }
+
+      // Update candidate estado to 'entrevistado'
+      const result = await pool.query(
+        `UPDATE candidatos SET estado = 'entrevistado' WHERE id = $1 RETURNING *`,
+        [id]
+      );
+
+      res.json(result.rows[0]);
+    } catch (error) {
+      console.error('Error al completar entrevista:', error);
+      res.status(500).json({ error: getErrorMessage(error) });
+    }
+  });
+
   // PUT /api/candidatos/:id - Actualizar candidato (para entrevista)
-  app.put('/api/candidatos/:id', async (req, res) => {
+  app.put('/api/candidatos/:id', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const { nombre, email, cargo, familia_cargo, rut, comentarios, fecha_reunion } = req.body;
@@ -299,7 +534,7 @@ export function createApp(injectedPool) {
   });
 
   // POST /api/candidatos/:id/cancel - Cancelar entrevista con razón
-  app.post('/api/candidatos/:id/cancel', async (req, res) => {
+  app.post('/api/candidatos/:id/cancel', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const { reason } = req.body;
@@ -383,7 +618,7 @@ export function createApp(injectedPool) {
   // ============================================
 
   // GET /api/solicitudes - Listar todas las solicitudes
-  app.get('/api/solicitudes', async (req, res) => {
+  app.get('/api/solicitudes', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const result = await pool.query(`
         SELECT
@@ -412,7 +647,7 @@ export function createApp(injectedPool) {
   });
 
   // PUT /api/solicitudes/:id - Actualizar estado de solicitud
-  app.put('/api/solicitudes/:id', async (req, res) => {
+  app.put('/api/solicitudes/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const { estado } = req.body;
@@ -442,8 +677,26 @@ export function createApp(injectedPool) {
     }
   });
 
+  // DELETE /api/solicitudes/:id - Eliminar solicitud
+  app.delete('/api/solicitudes/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const result = await pool.query(
+        'DELETE FROM solicitudes WHERE id = $1 RETURNING *',
+        [id]
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: 'Solicitud no encontrada' });
+      }
+      res.json({ success: true, message: 'Solicitud eliminada correctamente' });
+    } catch (error) {
+      console.error('Error al eliminar solicitud:', error);
+      res.status(500).json({ error: getErrorMessage(error) });
+    }
+  });
+
   // POST /api/solicitudes - Crear nueva solicitud
-  app.post('/api/solicitudes', async (req, res) => {
+  app.post('/api/solicitudes', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { candidato_id, analista_id, usuario_id, cargo_postulado, unidad, ubicacion, observaciones } = req.body;
 
@@ -451,6 +704,36 @@ export function createApp(injectedPool) {
       if (!candidato_id || !analista_id || !cargo_postulado) {
         return res.status(400).json({
           error: 'Campos obligatorios: candidato_id, analista_id, cargo_postulado'
+        });
+      }
+
+      // Validate candidate exists and has estado = 'entrevistado'
+      const candidateResult = await pool.query(
+        `SELECT id, nombre, estado FROM candidatos WHERE id = $1`,
+        [candidato_id]
+      );
+
+      if (candidateResult.rows.length === 0) {
+        return res.status(404).json({ error: 'Candidato no encontrado' });
+      }
+
+      const candidate = candidateResult.rows[0];
+      if (candidate.estado !== 'entrevistado') {
+        return res.status(400).json({
+          error: `El candidato debe tener estado 'entrevistado' para crear una solicitud. Estado actual: ${candidate.estado || 'Nuevo'}`
+        });
+      }
+
+      // Check if candidate already has a pending or in-progress solicitud
+      const existingSolicitudResult = await pool.query(
+        `SELECT id, estado FROM solicitudes WHERE candidato_id = $1 AND estado IN ('Pendiente', 'En Proceso')`,
+        [candidato_id]
+      );
+
+      if (existingSolicitudResult.rows.length > 0) {
+        const existing = existingSolicitudResult.rows[0];
+        return res.status(400).json({
+          error: `El candidato ya tiene una solicitud en estado '${existing.estado}' (ID: ${existing.id})`
         });
       }
 
@@ -472,8 +755,8 @@ export function createApp(injectedPool) {
   // ENDPOINTS USUARIOS
   // ============================================
 
-  // GET /api/usuarios - Listar usuarios
-  app.get('/api/usuarios', async (req, res) => {
+  // GET /api/usuarios - Listar usuarios (analistas también necesitan ver usuarios para crear solicitudes)
+  app.get('/api/usuarios', verifyToken, requireRole('admin', 'analista'), async (req, res) => {
     try {
       const result = await pool.query('SELECT * FROM usuarios ORDER BY nombre');
       res.json(result.rows);
@@ -484,7 +767,7 @@ export function createApp(injectedPool) {
   });
 
   // POST /api/usuarios - Crear usuario
-  app.post('/api/usuarios', async (req, res) => {
+  app.post('/api/usuarios', verifyToken, requireRole('admin'), async (req, res) => {
     try {
       const { nombre, correo, rol } = req.body;
 
@@ -515,7 +798,7 @@ export function createApp(injectedPool) {
   // ============================================
 
   // TODO(JWT): proteger con middleware de autenticación y rol
-  app.post('/api/ia/preguntas-entrevista', async (req, res) => {
+  app.post('/api/ia/preguntas-entrevista', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { solicitud_id } = req.body;
 
@@ -560,7 +843,7 @@ export function createApp(injectedPool) {
 
   // ENDPOINT IA - Análisis de CV para potencial de candidato
   // ============================================
-  app.post('/api/ia/analizar-cv', async (req, res) => {
+  app.post('/api/ia/analizar-cv', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { candidato_id } = req.body;
 
@@ -652,7 +935,7 @@ export function createApp(injectedPool) {
 
   // ENDPOINT IA - Obtener mejor candidato por potencial
   // ============================================
-  app.get('/api/ia/mejor-candidato', async (req, res) => {
+  app.get('/api/ia/mejor-candidato', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       // Obtener candidatos que tienen CV y están en estado "Nuevo" o con solicitud pendiente
       const result = await pool.query(

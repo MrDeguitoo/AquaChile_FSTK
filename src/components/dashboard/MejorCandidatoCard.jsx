@@ -16,9 +16,7 @@ export default function MejorCandidatoCard() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/ia/mejor-candidato`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
+      const data = await api.ia.mejorCandidato();
       setMejorCandidato(data.mejorCandidato);
     } catch (err) {
       console.error('Error al cargar mejor candidato:', err);

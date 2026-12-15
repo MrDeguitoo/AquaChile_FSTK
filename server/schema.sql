@@ -12,7 +12,7 @@ CREATE TABLE usuarios (
     nombre VARCHAR(100) NOT NULL,
     email VARCHAR(100) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
-    rol VARCHAR(50) NOT NULL CHECK (rol IN ('analista', 'evaluador')),
+    rol VARCHAR(50) NOT NULL CHECK (rol IN ('analista', 'evaluador', 'admin')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -27,7 +27,8 @@ CREATE TABLE candidatos (
     cv_url VARCHAR(255),
     drive_cv_file_id VARCHAR(255),
     comentarios TEXT,
-    fecha_reunion TIMESTAMP,
+    fecha_reunion TIMESTAMPTZ,
+    estado VARCHAR(50) DEFAULT 'nuevo' CHECK (estado IN ('nuevo', 'entrevistado', 'cancelado', 'contratado', 'rechazado')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -57,6 +58,19 @@ CREATE TABLE evaluaciones (
     observaciones TEXT,
     fecha_evaluacion DATE DEFAULT CURRENT_DATE
 );
+
+-- 5. Tabla de Refresh Tokens (para JWT)
+CREATE TABLE refresh_tokens (
+    id SERIAL PRIMARY KEY,
+    user_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    revoked BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+CREATE INDEX idx_refresh_tokens_expires_at ON refresh_tokens(expires_at);
 
 -- Insertar Datos de Prueba Iniciales
 INSERT INTO usuarios (nombre, email, password, rol) VALUES

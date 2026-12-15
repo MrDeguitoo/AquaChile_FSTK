@@ -3,11 +3,22 @@ import { UserPlus, Loader2, AlertCircle, Calendar, MessageSquare, ChevronDown, U
 import DriveFileUpload from '../../components/DriveFileUpload';
 import api from '../../api';
 import { cleanRUT, formatRUT, isValidRUT } from '../../utils/rut';
+import { CARGOS_DISPONIBLES, FAMILIAS_CARGO, getFamiliaForCargo } from '../../constants/cargos';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
 // Email normal (cualquier formato válido)
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+// Convert Date to datetime-local format (YYYY-MM-DDTHH:MM) in LOCAL time
+function toDatetimeLocal(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
 
 const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, candidateToEdit = null, onClearSelection }, ref) {
   const formRef = useRef(null);
@@ -20,6 +31,8 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
   const [nombre, setNombre] = useState('');
   const [rut, setRut] = useState('');
   const [email, setEmail] = useState('');
+  const [cargo, setCargo] = useState('');
+  const [familiaCargo, setFamiliaCargo] = useState('');
   const [comentarios, setComentarios] = useState('');
   const [fechaReunion, setFechaReunion] = useState('');
   const [cvFile, setCvFile] = useState(null);
@@ -34,8 +47,10 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
       setNombre(candidateToEdit.nombre || '');
       setRut(formatRUT(candidateToEdit.rut || ''));
       setEmail(candidateToEdit.correo || candidateToEdit.email || '');
+      setCargo(candidateToEdit.cargo || '');
+      setFamiliaCargo(candidateToEdit.familia_cargo || '');
       setComentarios(candidateToEdit.comentarios || ''); // Mantener comentarios existentes
-      setFechaReunion(candidateToEdit.fecha_reunion ? new Date(candidateToEdit.fecha_reunion).toISOString().slice(0, 16) : '');
+      setFechaReunion(candidateToEdit.fecha_reunion ? toDatetimeLocal(new Date(candidateToEdit.fecha_reunion)) : '');
       setCvFile(null);
       setSendConfirmationEmail(true);
       setIsExpanded(true); // Expandir formulario al recibir datos
@@ -58,8 +73,8 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
     setError('');
 
     // Validaciones
-    if (!nombre.trim() || !rut.trim() || !email.trim()) {
-      setError('Por favor completa todos los campos obligatorios (RUT, Nombre, Correo).');
+    if (!nombre.trim() || !rut.trim() || !email.trim() || !cargo.trim() || !familiaCargo.trim()) {
+      setError('Por favor completa todos los campos obligatorios (RUT, Nombre, Correo, Cargo, Familia de Cargo).');
       return;
     }
 
@@ -80,9 +95,19 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
       formData.append('nombre', nombre.trim());
       formData.append('rut', cleanRUT(rut));
       formData.append('email', email.trim());
+      formData.append('cargo', cargo.trim());
+      formData.append('familia_cargo', familiaCargo.trim());
       formData.append('comentarios', comentarios.trim());
       if (fechaReunion) {
-        formData.append('fecha_reunion', fechaReunion);
+        // Convert datetime-local (naive) to ISO string with local timezone offset
+        // e.g., "2026-12-14T22:16" -> "2026-12-14T22:16:00-03:00" (for Chile)
+        const localDate = new Date(fechaReunion);
+        const offsetMinutes = -localDate.getTimezoneOffset();
+        const sign = offsetMinutes >= 0 ? '+' : '-';
+        const pad = (n) => String(Math.abs(n)).padStart(2, '0');
+        const offsetStr = `${sign}${pad(Math.floor(Math.abs(offsetMinutes) / 60))}:${pad(Math.abs(offsetMinutes) % 60)}`;
+        const isoWithTZ = `${fechaReunion}:00${offsetStr}`;
+        formData.append('fecha_reunion', isoWithTZ);
       }
       if (cvFile) {
         console.log('[DEBUG] Adding CV to FormData:', cvFile.name, cvFile.size, cvFile.type);
@@ -98,14 +123,7 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
         data = await api.candidates.update(candidateToEdit.id, formData);
       } else {
         // CREATE new candidate
-        const res = await fetch(`${API_BASE}/candidatos`, {
-          method: 'POST',
-          body: formData,
-        });
-        data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Error al crear candidato');
-        }
+        data = await api.candidates.create(formData);
         console.log('[DEBUG] Candidate created:', data.id, data);
       }
 
@@ -118,8 +136,8 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
             rut: cleanRUT(rut),
             nombre: nombre.trim(),
             email: email.trim(),
-            cargo: '', // Not used in this form
-            familia_cargo: '', // Not used in this form
+            cargo: cargo.trim(),
+            familia_cargo: familiaCargo.trim(),
           };
           const driveResult = await api.drive.uploadCandidateCV(candidateData, cvFile);
           console.log('[DEBUG] Drive upload result:', driveResult);
@@ -140,8 +158,8 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
             ...data,
             nombre: nombre.trim(),
             email: email.trim(),
-            cargo: '',
-            familiaCargo: '',
+            cargo: cargo.trim(),
+            familiaCargo: familiaCargo.trim(),
             comentarios: comentarios.trim(),
             fecha_reunion: fechaReunion || null,
           });
@@ -154,6 +172,8 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
       setNombre('');
       setRut('');
       setEmail('');
+      setCargo('');
+      setFamiliaCargo('');
       setComentarios('');
       setFechaReunion('');
       setCvFile(null);
@@ -280,6 +300,52 @@ const FormCandidato = forwardRef(function FormCandidato({ onCandidatoCreated, ca
                 placeholder="ejemplo@correo.com"
                 required
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 uppercase mb-1 flex items-center space-x-1">
+                <Building2 className="w-3.5 h-3.5 text-gray-400" />
+                <span>Cargo *</span>
+              </label>
+              <select
+                value={cargo}
+                onChange={(e) => {
+                  const selectedCargo = e.target.value;
+                  setCargo(selectedCargo);
+                  // Auto-seleccionar familia si solo hay una opción
+                  const familias = getFamiliaForCargo(selectedCargo);
+                  if (familias.length === 1) {
+                    setFamiliaCargo(familias[0]);
+                  } else if (familias.length > 1 && !familias.includes(familiaCargo)) {
+                    setFamiliaCargo(familias[0]);
+                  }
+                }}
+                className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+                required
+              >
+                <option value="">Seleccionar cargo...</option>
+                {CARGOS_DISPONIBLES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 uppercase mb-1 flex items-center space-x-1">
+                <Building2 className="w-3.5 h-3.5 text-gray-400" />
+                <span>Familia de Cargo *</span>
+              </label>
+              <select
+                value={familiaCargo}
+                onChange={(e) => setFamiliaCargo(e.target.value)}
+                className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+                required
+              >
+                <option value="">Seleccionar familia...</option>
+                {FAMILIAS_CARGO.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
             </div>
           </div>
 

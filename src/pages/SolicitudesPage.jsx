@@ -2,8 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import FormSolicitud from '../components/solicitudes/FormSolicitud';
 import TablaSolicitudes from '../components/solicitudes/TablaSolicitudes';
-
-const API_BASE = import.meta.env.VITE_API_BASE || '/api';
+import api from '../api';
 
 const ESTADOS_VALIDOS = ['Pendiente', 'En Proceso', 'Completado', 'Finalizada', 'Rechazado'];
 
@@ -50,9 +49,7 @@ export default function SolicitudesPage() {
 
   const fetchSolicitudes = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/solicitudes`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
+      const data = await api.solicitudes.list();
       // Mapear campos de BD a formato esperado por TablaSolicitudes
       const mapped = data.map(s => ({
         ...s,
@@ -71,9 +68,7 @@ export default function SolicitudesPage() {
 
   const fetchCandidatos = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/candidatos`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await api.candidates.list();
       const mapped = data.map(c => ({
         ...c,
         nombre: c.nombre,
@@ -88,9 +83,7 @@ export default function SolicitudesPage() {
 
   const fetchUsuarios = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/usuarios`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await api.users.list();
       setUsuarios(data);
     } catch (err) {
       console.error('Error al cargar usuarios:', err);
@@ -130,18 +123,7 @@ export default function SolicitudesPage() {
     setLoadingEstados(prev => ({ ...prev, [solId]: true }));
 
     try {
-      const res = await fetch(`${API_BASE}/solicitudes/${solId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ estado: nuevoEstado }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Error al actualizar estado');
-      }
-
-      const updated = await res.json();
+      const updated = await api.solicitudes.updateStatus(solId, nuevoEstado);
       setSolicitudes(prev =>
         prev.map(s =>
           s.id === solId ? { ...s, estado: updated.estado } : s
@@ -156,6 +138,21 @@ export default function SolicitudesPage() {
       setLoadingEstados(prev => ({ ...prev, [solId]: false }));
     }
   }, [fetchSolicitudes]);
+
+  const handleDeleteSolicitud = useCallback(async (solId) => {
+    setLoadingEstados(prev => ({ ...prev, [solId]: true }));
+
+    try {
+      await api.solicitudes.delete(solId);
+      // Remove from local state
+      setSolicitudes(prev => prev.filter(s => s.id !== solId));
+    } catch (err) {
+      console.error('Error al eliminar solicitud:', err);
+      alert(`Error: ${err.message}`);
+    } finally {
+      setLoadingEstados(prev => ({ ...prev, [solId]: false }));
+    }
+  }, []);
 
   if (loading) {
     return (
@@ -192,6 +189,7 @@ export default function SolicitudesPage() {
         solicitudes={solicitudes}
         candidatos={candidatos}
         onEstadoChange={handleEstadoChange}
+        onDelete={handleDeleteSolicitud}
         loadingEstados={loadingEstados}
       />
     </div>

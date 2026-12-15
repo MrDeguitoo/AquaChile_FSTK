@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Calendar, CheckCircle2, Eye, Clock, Trash2 } from 'lucide-react';
+import { Calendar, CheckCircle2, Eye, Trash2 } from 'lucide-react';
 
 export default function TablaEntrevistados({
   candidatos,
@@ -8,13 +7,8 @@ export default function TablaEntrevistados({
   onDeleteCandidate,
   user,
 }) {
-  // Candidates who have been interviewed (have interview date in the past or have completion status)
-  // For now, we'll show candidates who have fecha_reunion in the past
-  const now = new Date();
-  const candidatosEntrevistados = candidatos.filter(c => {
-    if (!c.fecha_reunion) return false;
-    return new Date(c.fecha_reunion) < now;
-  });
+  // Candidates who have been interviewed (estado = 'entrevistado')
+  const candidatosEntrevistados = candidatos.filter(c => c.estado === 'entrevistado');
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
@@ -38,6 +32,7 @@ export default function TablaEntrevistados({
               <th className="p-3.5">Familia</th>
               <th className="p-3.5 text-center">CV</th>
               <th className="p-3.5">Fecha Entrevista</th>
+              <th className="p-3.5 text-center">Estado</th>
               <th className="p-3.5 text-center">Comentarios</th>
               <th className="p-3.5 text-center">Acciones</th>
             </tr>
@@ -45,7 +40,7 @@ export default function TablaEntrevistados({
           <tbody className="divide-y divide-gray-100">
             {candidatosEntrevistados.length === 0 && (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-gray-400">
+                <td colSpan={9} className="p-6 text-center text-gray-400">
                   No hay candidatos entrevistados aún.
                 </td>
               </tr>
@@ -54,7 +49,6 @@ export default function TablaEntrevistados({
               const isSelected = selectedCandidateId === cand.id;
               const isEvenRow = index % 2 === 0;
               const hasComments = cand.comentarios && cand.comentarios.trim().length > 0;
-              const isPast = cand.fecha_reunion && new Date(cand.fecha_reunion) < now;
               return (
                 <tr
                   key={cand.id}
@@ -91,9 +85,7 @@ export default function TablaEntrevistados({
                     )}
                   </td>
                   <td className="p-3.5">
-                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
-                      isPast ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                    }`}>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
                       <Calendar className="w-3.5 h-3.5 mr-1.5" />
                       {cand.fecha_reunion ? new Date(cand.fecha_reunion).toLocaleString('es-CL', {
                         day: '2-digit',
@@ -102,7 +94,11 @@ export default function TablaEntrevistados({
                         hour: '2-digit',
                         minute: '2-digit',
                       }) : '—'}
-                      {isPast && <Clock className="w-3.5 h-3.5 ml-1.5" title="Entrevista pasada" />}
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-center">
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                      Entrevistado
                     </span>
                   </td>
                   <td className="p-3.5 text-center">

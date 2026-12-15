@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot } from 'lucide-react';
+import { Bot, Trash2 } from 'lucide-react';
 import PreguntasIA from './PreguntasIA';
 
 const ESTADO_CLASES = {
@@ -36,7 +36,7 @@ export function EstadoSelect({ estado, onChange, disabled }) {
   );
 }
 
-export default function TablaSolicitudes({ solicitudes, candidatos = [], onEstadoChange, loadingEstados = {} }) {
+export default function TablaSolicitudes({ solicitudes, candidatos = [], onEstadoChange, onDelete, loadingEstados = {} }) {
   const nombreCandidato = (id) =>
     candidatos.find((c) => c.id === id)?.nombre ?? 'Sin asignar';
 
@@ -108,15 +108,32 @@ export default function TablaSolicitudes({ solicitudes, candidatos = [], onEstad
                     )}
                   </td>
                   <td className="p-3.5 text-center">
-                    <button
-                      onClick={() => abrirIA(sol.id)}
-                      disabled={loadingEstados[sol.id]}
-                      className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      aria-label={`Generar preguntas IA para solicitud ${sol.id}`}
-                    >
-                      <Bot className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">IA</span>
-                    </button>
+                    <div className="inline-flex items-center space-x-2 justify-center">
+                      <button
+                        onClick={() => abrirIA(sol.id)}
+                        disabled={loadingEstados[sol.id]}
+                        className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label={`Generar preguntas IA para solicitud ${sol.id}`}
+                      >
+                        <Bot className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">IA</span>
+                      </button>
+                      {onDelete && (
+                        <button
+                          onClick={() => {
+                            if (window.confirm('¿Está seguro de eliminar esta solicitud? Esta acción no se puede deshacer.')) {
+                              onDelete(sol.id);
+                            }
+                          }}
+                          disabled={loadingEstados[sol.id]}
+                          className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          aria-label={`Eliminar solicitud ${sol.id}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Eliminar</span>
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
