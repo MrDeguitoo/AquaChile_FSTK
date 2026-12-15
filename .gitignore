@@ -32,3 +32,5 @@ coverage/
 # Uploaded files (keep directory structure)
 server/uploads/*
 !server/uploads/.gitkeep
+.vercel
+.env*

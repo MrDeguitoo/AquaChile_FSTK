@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Calendar, XCircle, Eye, Trash2, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
-import CancelModal from './CancelModal';
 import api from '../../api';
 
 export default function TablaCandidatosEnEspera({
@@ -11,7 +10,6 @@ export default function TablaCandidatosEnEspera({
   onDeleteCandidate,
   user,
 }) {
-  const [cancelCandidate, setCancelCandidate] = useState(null);
   const [completingInterview, setCompletingInterview] = useState(null); // candidate id being completed
   const [now, setNow] = useState(new Date());
 
@@ -22,14 +20,9 @@ export default function TablaCandidatosEnEspera({
   }, []);
 
   const handleCancelClick = (cand) => {
-    setCancelCandidate(cand);
-  };
-
-  const handleCancelConfirm = async (reason) => {
-    if (cancelCandidate && onCancelCandidate) {
-      await onCancelCandidate(cancelCandidate.id, reason);
+    if (onCancelCandidate) {
+      onCancelCandidate(cand);
     }
-    setCancelCandidate(null);
   };
 
   // Parse date robustly handling both timezone-aware and naive timestamps
@@ -293,15 +286,6 @@ export default function TablaCandidatosEnEspera({
           </tbody>
         </table>
       </div>
-
-      <CancelModal
-        isOpen={!!cancelCandidate}
-        onClose={() => setCancelCandidate(null)}
-        onConfirm={handleCancelConfirm}
-        candidateName={cancelCandidate?.nombre || ''}
-        interviewDate={cancelCandidate?.fecha_reunion || null}
-        loading={false}
-      />
     </div>
   );
 }

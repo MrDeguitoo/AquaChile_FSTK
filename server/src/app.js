@@ -11,6 +11,7 @@ import { generarPreguntasEntrevista, analizarCVPotencial, AiError } from './serv
 import { hashPassword, comparePassword, generateAccessToken, generateRefreshToken, storeRefreshToken, verifyRefreshToken, revokeRefreshToken, rotateRefreshToken, setPool } from './services/auth.js';
 import { verifyToken, requireRole } from './middleware/auth.js';
 import jwt from 'jsonwebtoken';
+import { uploadCandidateCV } from './services/drive.js';
 // pdf-parse v2 uses ESM with PDFParse class
 let PDFParse;
 async function getPDFParse() {
@@ -69,28 +70,26 @@ function getErrorMessage(error) {
 }
 
 /**
- * Helper para validar y guardar archivo CV
- * En Vercel (useTempFiles=true), el archivo viene en file.tempFilePath
- * En local, el archivo viene en file.data
+ * Helper para validar y subir archivo CV a Google Drive
+ * En Vercel serverless NO escribimos en disco local
+ * En desarrollo local, también subimos a Drive (consistente)
  */
-function saveCVFile(file) {
+async function saveCVFile(file, candidateData) {
   const allowedTypes = ['.pdf', '.doc', '.docx'];
   const ext = extname(file.name).toLowerCase();
   if (!allowedTypes.includes(ext)) {
     throw new Error('Formato no permitido. Solo se aceptan archivos .pdf, .doc y .docx');
   }
-  const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-  const filename = `cv-${uniqueSuffix}${ext}`;
-  const filepath = join(UPLOAD_DIR, filename);
 
-  // Vercel: file.tempFilePath existe cuando useTempFiles=true
-  if (file.tempFilePath) {
-    const fs = require('fs');
-    fs.copyFileSync(file.tempFilePath, filepath);
-  } else {
-    writeFileSync(filepath, file.data);
+  // Upload directly to Google Drive (works in Vercel serverless)
+  const result = await uploadCandidateCV(file, candidateData);
+
+  if (!result.success) {
+    throw new Error(`Error subiendo a Google Drive: ${result.error}`);
   }
-  return filename;
+
+  // Return the Drive file ID for storage in DB
+  return result.file.id;
 }
 
 /**
@@ -343,25 +342,43 @@ export function createApp(injectedPool) {
         return res.status(400).json({ error: 'El RUT es obligatorio' });
       }
 
-      // Handle file upload
-      let cv_adjunto = null;
-      if (req.files && req.files.cv) {
-        const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
-        try {
-          cv_adjunto = saveCVFile(cvFile);
-        } catch (fileError) {
-          return res.status(400).json({ error: fileError.message });
-        }
-      }
-
+      // Create candidate first to get ID
       const result = await pool.query(
         `INSERT INTO candidatos (rut, nombre, email, cargo, familia_cargo, cv_url, comentarios, fecha_reunion)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *`,
-        [rut.trim(), nombre, email, cargo || null, familia_cargo || null, cv_adjunto, comentarios || null, fecha_reunion || null]
+        [rut.trim(), nombre, email, cargo || null, familia_cargo || null, null, comentarios || null, fecha_reunion || null]
       );
 
-      res.status(201).json(result.rows[0]);
+      const candidate = result.rows[0];
+
+      // Handle file upload to Google Drive (after candidate exists)
+      if (req.files && req.files.cv) {
+        const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
+        try {
+          const candidateData = {
+            id: candidate.id,
+            rut: rut.trim(),
+            nombre,
+            email,
+            cargo: cargo || '',
+            familia_cargo: familia_cargo || '',
+          };
+          const driveFileId = await saveCVFile(cvFile, candidateData);
+          // Update candidate with Drive file ID
+          await pool.query(
+            `UPDATE candidatos SET cv_url = $1, drive_cv_file_id = $2 WHERE id = $3`,
+            [driveFileId, driveFileId, candidate.id]
+          );
+          candidate.cv_url = driveFileId;
+          candidate.drive_cv_file_id = driveFileId;
+        } catch (fileError) {
+          console.error('Error uploading CV to Drive:', fileError);
+          // Don't fail the request, candidate was created
+        }
+      }
+
+      res.status(201).json(candidate);
     } catch (error) {
       console.error('Error al crear candidato:', error);
       // Manejar error de duplicado de RUT o email
@@ -396,26 +413,43 @@ export function createApp(injectedPool) {
         return res.status(400).json({ error: 'La familia de cargo es obligatoria' });
       }
 
-      // Handle file upload
-      let cv_adjunto = null;
-      if (req.files && req.files.cv) {
-        const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
-        try {
-          cv_adjunto = saveCVFile(cvFile);
-        } catch (fileError) {
-          return res.status(400).json({ error: fileError.message });
-        }
-      }
-
-      // Let the DEFAULT 'nuevo' handle estado (avoids check constraint issues)
+      // Create candidate first to get ID
       const result = await pool.query(
         `INSERT INTO candidatos (rut, nombre, email, cargo, familia_cargo, cv_url, comentarios, fecha_reunion)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *`,
-        [rut.trim(), nombre.trim(), email.trim(), cargo.trim(), familia_cargo.trim(), cv_adjunto, comentarios || null, fecha_reunion || null]
+        [rut.trim(), nombre.trim(), email.trim(), cargo.trim(), familia_cargo.trim(), null, comentarios || null, fecha_reunion || null]
       );
 
-      res.status(201).json(result.rows[0]);
+      const candidate = result.rows[0];
+
+      // Handle file upload to Google Drive (after candidate exists)
+      if (req.files && req.files.cv) {
+        const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
+        try {
+          const candidateData = {
+            id: candidate.id,
+            rut: rut.trim(),
+            nombre: nombre.trim(),
+            email: email.trim(),
+            cargo: cargo.trim(),
+            familia_cargo: familia_cargo.trim(),
+          };
+          const driveFileId = await saveCVFile(cvFile, candidateData);
+          // Update candidate with Drive file ID
+          await pool.query(
+            `UPDATE candidatos SET cv_url = $1, drive_cv_file_id = $2 WHERE id = $3`,
+            [driveFileId, driveFileId, candidate.id]
+          );
+          candidate.cv_url = driveFileId;
+          candidate.drive_cv_file_id = driveFileId;
+        } catch (fileError) {
+          console.error('Error uploading CV to Drive:', fileError);
+          // Don't fail the request, candidate was created
+        }
+      }
+
+      res.status(201).json(candidate);
     } catch (error) {
       console.error('Error al crear postulación:', error);
       // Manejar error de duplicado de RUT o email
@@ -498,14 +532,30 @@ export function createApp(injectedPool) {
       const { id } = req.params;
       const { nombre, email, cargo, familia_cargo, rut, comentarios, fecha_reunion } = req.body;
 
-      // Handle file upload
-      let cv_adjunto = null;
+      // Get current candidate data for Drive upload
+      const candidateResult = await pool.query('SELECT * FROM candidatos WHERE id = $1', [id]);
+      if (candidateResult.rows.length === 0) {
+        return res.status(404).json({ error: 'Candidato no encontrado' });
+      }
+      const currentCandidate = candidateResult.rows[0];
+
+      // Handle file upload to Google Drive
+      let driveFileId = null;
       if (req.files && req.files.cv) {
         const cvFile = Array.isArray(req.files.cv) ? req.files.cv[0] : req.files.cv;
         try {
-          cv_adjunto = saveCVFile(cvFile);
+          const candidateData = {
+            id,
+            rut: rut?.trim() || currentCandidate.rut,
+            nombre: nombre || currentCandidate.nombre,
+            email: email || currentCandidate.email,
+            cargo: cargo || currentCandidate.cargo,
+            familia_cargo: familia_cargo || currentCandidate.familia_cargo,
+          };
+          driveFileId = await saveCVFile(cvFile, candidateData);
         } catch (fileError) {
-          return res.status(400).json({ error: fileError.message });
+          console.error('Error uploading CV to Drive:', fileError);
+          // Don't fail the request
         }
       }
 
@@ -541,9 +591,9 @@ export function createApp(injectedPool) {
         updates.push(`fecha_reunion = $${paramIndex++}`);
         values.push(fecha_reunion);
       }
-      if (cv_adjunto !== null) {
-        updates.push(`cv_url = $${paramIndex++}`);
-        values.push(cv_adjunto);
+      if (driveFileId !== null) {
+        updates.push(`cv_url = $${paramIndex++}, drive_cv_file_id = $${paramIndex++}`);
+        values.push(driveFileId, driveFileId);
       }
 
       if (updates.length === 0) {
