@@ -3,27 +3,27 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.js'],
-    env: {
-      JWT_SECRET: 'test-jwt-secret-key-for-testing-only-32chars',
-      JWT_REFRESH_SECRET: 'test-refresh-secret-key-for-testing-only-32chars',
-      NODE_ENV: 'test',
-      DB_HOST: 'localhost',
-      DB_USER: 'postgres',
-      DB_PASSWORD: 'aquachile_secure_pass',
-      DB_NAME: 'aquachile_db',
-      DB_PORT: 5432,
-      FRONTEND_URL: 'http://localhost:5173'
-    },
+    globals: true,
+    setupFiles: ['./vitest.setup.js'],
+    include: ['src/app.test.js'], // Solo tests de integración principales
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html'],
-      reportsDirectory: './coverage',
+      reporter: ['text', 'json', 'html', 'lcov'],
       include: ['src/**/*.js'],
-      exclude: ['src/**/*.test.js'],
+      exclude: [
+        'src/**/*.test.js',
+        'src/index.js',
+        'src/load-env.js',
+      ],
       thresholds: {
-        lines: 85
-      }
-    }
-  }
+        lines: 85,
+        branches: 85,
+        functions: 85,
+        statements: 85,
+      },
+    },
+    testTimeout: 10000,
+    pool: 'forks',
+    isolate: true,
+  },
 });

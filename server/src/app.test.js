@@ -70,6 +70,9 @@ beforeAll(async () => {
   app = createApp(poolMock);
 });
 
+// Helper para requests autenticados (la mayoría de endpoints requieren token)
+const authRequest = () => request(app).set('Authorization', 'Bearer mock-token');
+
 // Resetear mocks antes de cada test
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,7 +82,7 @@ beforeEach(() => {
 
 describe('Backend API - Cobertura completa endpoints', () => {
   // ============================================
-  // /api/health
+  // /api/health (público, sin auth)
   // ============================================
   describe('GET /api/health', () => {
     it('debe responder 200 con status ok y timestamp', async () => {
@@ -102,7 +105,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
         .mockResolvedValueOnce({ rows: [{ count: '2' }] })   // enProceso
         .mockResolvedValueOnce({ rows: [{ count: '5' }] });  // completadas
 
-      const res = await request(app).get('/api/dashboard/stats');
+      const res = await authRequest().get('/api/dashboard/stats');
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
@@ -117,7 +120,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     it('debe responder 500 si la BD falla', async () => {
       poolMock.query.mockRejectedValueOnce(new Error('DB connection failed'));
 
-      const res = await request(app).get('/api/dashboard/stats');
+      const res = await authRequest().get('/api/dashboard/stats');
 
       expect(res.status).toBe(500);
       expect(res.body).toHaveProperty('error');
@@ -135,7 +138,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       ];
       poolMock.query.mockResolvedValueOnce({ rows: mockCandidatos });
 
-      const res = await request(app).get('/api/candidatos');
+      const res = await authRequest().get('/api/candidatos');
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual(mockCandidatos);
@@ -144,7 +147,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     it('debe responder 500 si la BD falla', async () => {
       poolMock.query.mockRejectedValueOnce(new Error('DB error'));
 
-      const res = await request(app).get('/api/candidatos');
+      const res = await authRequest().get('/api/candidatos');
 
       expect(res.status).toBe(500);
       expect(res.body).toHaveProperty('error');
@@ -167,7 +170,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       const created = { id: 3, ...validCandidate, cv_url: null, created_at: new Date().toISOString() };
       poolMock.query.mockResolvedValueOnce({ rows: [created] });
 
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', Buffer.from(''), '');
@@ -181,7 +184,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       poolMock.query.mockResolvedValueOnce({ rows: [created] });
 
       const pdfBuffer = Buffer.from('%PDF-1.4 test content');
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', pdfBuffer, 'test.pdf');
@@ -195,7 +198,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       poolMock.query.mockResolvedValueOnce({ rows: [created] });
 
       const docBuffer = Buffer.from('DOC content');
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', docBuffer, 'test.doc');
@@ -208,7 +211,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       poolMock.query.mockResolvedValueOnce({ rows: [created] });
 
       const docxBuffer = Buffer.from('DOCX content');
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', docxBuffer, 'test.docx');
@@ -218,7 +221,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si falta RUT', async () => {
       const { rut, ...noRut } = validCandidate;
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(noRut);
 
@@ -227,7 +230,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     });
 
     it('debe responder 400 si RUT está vacío', async () => {
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field({ ...validCandidate, rut: '   ' });
 
@@ -241,7 +244,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       error.constraint = 'candidatos_rut_key';
       poolMock.query.mockRejectedValueOnce(error);
 
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate);
 
@@ -255,7 +258,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       error.constraint = 'candidatos_email_key';
       poolMock.query.mockRejectedValueOnce(error);
 
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate);
 
@@ -265,7 +268,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si archivo es .txt (tipo no permitido)', async () => {
       const txtBuffer = Buffer.from('plain text');
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', txtBuffer, 'test.txt');
@@ -276,7 +279,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si archivo es .png (tipo no permitido)', async () => {
       const pngBuffer = Buffer.from('PNG');
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', pngBuffer, 'test.png');
@@ -287,7 +290,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si archivo es .exe (tipo no permitido)', async () => {
       const exeBuffer = Buffer.from('EXE');
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', exeBuffer, 'test.exe');
@@ -298,7 +301,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 413 si archivo supera 5 MB (5 MB + 1 byte)', async () => {
       const oversizedBuffer = Buffer.alloc(5 * 1024 * 1024 + 1);
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', oversizedBuffer, 'test.pdf');
@@ -314,7 +317,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       // 5 MB exacto = 5 * 1024 * 1024 = 5,242,880 bytes
       // Multer limita el tamaño total del request, así que usamos un poco menos para estar seguro
       const exact5MB = Buffer.alloc(5 * 1024 * 1024 - 1000);
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate)
         .attach('cv', exact5MB, 'test.pdf');
@@ -325,7 +328,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     it('debe responder 500 si la BD falla genéricamente', async () => {
       poolMock.query.mockRejectedValueOnce(new Error('Generic DB error'));
 
-      const res = await request(app)
+      const res = await authRequest()
         .post('/api/candidatos')
         .field(validCandidate);
 
@@ -344,7 +347,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       ];
       poolMock.query.mockResolvedValueOnce({ rows: mockSolicitudes });
 
-      const res = await request(app).get('/api/solicitudes');
+      const res = await authRequest().get('/api/solicitudes');
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual(mockSolicitudes);
@@ -353,7 +356,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     it('debe responder 500 si la BD falla', async () => {
       poolMock.query.mockRejectedValueOnce(new Error('DB error'));
 
-      const res = await request(app).get('/api/solicitudes');
+      const res = await authRequest().get('/api/solicitudes');
 
       expect(res.status).toBe(500);
       expect(res.body).toHaveProperty('error');
@@ -377,7 +380,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
       const created = { id: 3, ...validSolicitud, usuario_id: 1, fecha_solicitud: new Date().toISOString(), estado: 'Pendiente' };
       poolMock.query.mockResolvedValueOnce({ rows: [created] });
 
-      const res = await request(app).post('/api/solicitudes').send(validSolicitud);
+      const res = await authRequest().post('/api/solicitudes').send(validSolicitud);
 
       expect(res.status).toBe(201);
       expect(res.body).toMatchObject({ cargo_postulado: validSolicitud.cargo_postulado });
@@ -385,7 +388,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si falta candidato_id', async () => {
       const { candidato_id, ...body } = validSolicitud;
-      const res = await request(app).post('/api/solicitudes').send(body);
+      const res = await authRequest().post('/api/solicitudes').send(body);
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Campos obligatorios: candidato_id, analista_id, cargo_postulado');
@@ -393,7 +396,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si falta analista_id', async () => {
       const { analista_id, ...body } = validSolicitud;
-      const res = await request(app).post('/api/solicitudes').send(body);
+      const res = await authRequest().post('/api/solicitudes').send(body);
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Campos obligatorios: candidato_id, analista_id, cargo_postulado');
@@ -401,7 +404,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
 
     it('debe responder 400 si falta cargo_postulado', async () => {
       const { cargo_postulado, ...body } = validSolicitud;
-      const res = await request(app).post('/api/solicitudes').send(body);
+      const res = await authRequest().post('/api/solicitudes').send(body);
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Campos obligatorios: candidato_id, analista_id, cargo_postulado');
@@ -410,7 +413,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     it('debe responder 500 si la BD falla', async () => {
       poolMock.query.mockRejectedValueOnce(new Error('DB error'));
 
-      const res = await request(app).post('/api/solicitudes').send(validSolicitud);
+      const res = await authRequest().post('/api/solicitudes').send(validSolicitud);
 
       expect(res.status).toBe(500);
       expect(res.body).toHaveProperty('error');
@@ -427,14 +430,14 @@ describe('Backend API - Cobertura completa endpoints', () => {
       const updated = { id: 1, estado, cargo_postulado: 'Test' };
       poolMock.query.mockResolvedValueOnce({ rows: [updated] });
 
-      const res = await request(app).put('/api/solicitudes/1').send({ estado });
+      const res = await authRequest().put('/api/solicitudes/1').send({ estado });
 
       expect(res.status).toBe(200);
       expect(res.body.estado).toBe(estado);
     });
 
     it('debe responder 400 si estado es inválido', async () => {
-      const res = await request(app).put('/api/solicitudes/1').send({ estado: 'Invalido' });
+      const res = await authRequest().put('/api/solicitudes/1').send({ estado: 'Invalido' });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Estado inválido');
@@ -444,7 +447,7 @@ describe('Backend API - Cobertura completa endpoints', () => {
     it('debe responder 404 si solicitud no existe', async () => {
       poolMock.query.mockResolvedValueOnce({ rows: [] });
 
-      const res = await request(app).put('/api/solicitudes/999').send({ estado: 'Pendiente' });
+      const res = await authRequest().put('/api/solicitudes/999').send({ estado: 'Pendiente' });
 
       expect(res.status).toBe(404);
       expect(res.body.error).toBe('Solicitud no encontrada');

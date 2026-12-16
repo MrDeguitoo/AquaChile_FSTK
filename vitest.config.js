@@ -22,6 +22,12 @@ export default defineConfig({
         'src/main.jsx',
         'src/data.js',
       ],
+      thresholds: {
+        lines: 85,
+        functions: 85,
+        branches: 85,
+        statements: 85,
+      },
     },
   },
 });

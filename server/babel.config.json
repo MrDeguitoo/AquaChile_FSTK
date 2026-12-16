@@ -1,0 +1,21 @@
+{
+  "presets": [
+    ["@babel/preset-env", {
+      "targets": {
+        "node": "current"
+      },
+      "modules": "commonjs"
+    }]
+  ],
+  "plugins": [
+    ["@babel/plugin-transform-modules-commonjs", {
+      "allowTopLevelThis": true
+    }],
+    [
+      "./babel-plugin-import-meta-url.js",
+      {
+        "importMetaUrlReplacement": "file:///mock/path/app.js"
+      }
+    ]
+  ]
+}
