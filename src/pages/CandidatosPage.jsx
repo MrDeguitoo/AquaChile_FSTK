@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import FormCandidato from '../components/candidatos/FormCandidato';
 import TablaCandidatosEnEspera from '../components/candidatos/TablaCandidatosEnEspera';
 import TablaEntrevistados from '../components/candidatos/TablaEntrevistados';
+import CancelModal from '../components/candidatos/CancelModal';
 import api from '../api';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -48,6 +49,7 @@ export default function CandidatosPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelCandidate, setCancelCandidate] = useState(null);
   const [deleteCandidate, setDeleteCandidate] = useState(null);
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -129,22 +131,30 @@ export default function CandidatosPage() {
     });
   }, []);
 
-  const handleCancelCandidate = useCallback(async (candidateId, reason) => {
+  const handleCancelCandidate = useCallback((candidate) => {
+    setCancelCandidate(candidate);
+  }, []);
+
+  const handleCancelConfirm = useCallback(async (reason) => {
+    if (!cancelCandidate) return;
     setCancelLoading(true);
     try {
-      const result = await api.candidates.cancel(candidateId, reason);
+      const result = await api.candidates.cancel(cancelCandidate.id, reason);
       console.log('[DEBUG] Cancel result:', result);
       // Refresh the list
       await fetchCandidatos();
       // Clear selection if the cancelled candidate was selected
-      setSelectedCandidateForInterview(null);
+      if (selectedCandidateForInterview?.id === cancelCandidate.id) {
+        setSelectedCandidateForInterview(null);
+      }
+      setCancelCandidate(null);
     } catch (err) {
       console.error('Error al cancelar entrevista:', err);
       alert(`Error al cancelar: ${err.message}`);
     } finally {
       setCancelLoading(false);
     }
-  }, [fetchCandidatos]);
+  }, [cancelCandidate, fetchCandidatos, selectedCandidateForInterview]);
 
   const handleOpenDeleteModal = useCallback((candidate) => {
     setDeleteCandidate(candidate);
@@ -291,6 +301,16 @@ export default function CandidatosPage() {
           </div>
         </div>
       )}
+
+      {/* Cancel Interview Modal */}
+      <CancelModal
+        isOpen={!!cancelCandidate}
+        onClose={() => setCancelCandidate(null)}
+        onConfirm={handleCancelConfirm}
+        candidateName={cancelCandidate?.nombre || ''}
+        interviewDate={cancelCandidate?.fecha_reunion || null}
+        loading={cancelLoading}
+      />
     </div>
   );
 }

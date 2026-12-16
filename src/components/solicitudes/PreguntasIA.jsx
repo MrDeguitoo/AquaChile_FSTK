@@ -28,10 +28,6 @@ export default function PreguntasIA({ solicitudId, onClose }) {
     try {
       const data = await api.ia.preguntasEntrevista(solicitudId);
 
-      if (!res.ok) {
-        throw new Error(data.error || `Error HTTP ${res.status}`);
-      }
-
       if (!data.preguntas || !Array.isArray(data.preguntas)) {
         throw new Error('Respuesta del servidor inválida');
       }
