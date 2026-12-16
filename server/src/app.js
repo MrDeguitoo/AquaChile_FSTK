@@ -7,11 +7,14 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join, extname } from 'path';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import swaggerJSDoc from 'swagger-jsdoc';
+import swaggerUi from 'swagger-ui-express';
 import { generarPreguntasEntrevista, analizarCVPotencial, AiError } from './services/aiService.js';
 import { hashPassword, comparePassword, generateAccessToken, generateRefreshToken, storeRefreshToken, verifyRefreshToken, revokeRefreshToken, rotateRefreshToken, setPool } from './services/auth.js';
 import { verifyToken, requireRole } from './middleware/auth.js';
 import jwt from 'jsonwebtoken';
 import { uploadCandidateCV } from './services/drive.js';
+import swaggerOptions from './docs/swagger.js';
 // pdf-parse v2 uses ESM with PDFParse class
 let PDFParse;
 async function getPDFParse() {
@@ -165,10 +168,86 @@ export function createApp(injectedPool) {
   });
 
   // ============================================
+  // SWAGGER / API DOCUMENTATION
+  // ============================================
+  const spec = swaggerJSDoc(swaggerOptions);
+  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(spec, { explorer: true }));
+  app.get('/api/docs.json', (req, res) => res.json(spec));
+
+  // ============================================
   // AUTH ENDPOINTS
   // ============================================
 
-  // POST /api/auth/login - Login con email y password
+  /**
+   * @openapi
+   * /api/auth/login:
+   *   post:
+   *     summary: Iniciar sesión de usuario
+   *     description: Autentica un usuario con email y contraseña, retorna access token (JWT) y establece refresh token como cookie httpOnly
+   *     tags: [Auth]
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             $ref: '#/components/schemas/LoginRequest'
+   *           example:
+   *             email: usuario@aquachile.cl
+   *             password: '********'
+   *     responses:
+   *       '200':
+   *         description: Login exitoso
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 accessToken:
+   *                   type: string
+   *                   description: JWT Access Token (expira en 15 min)
+   *                   example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+   *                 user:
+   *                   type: object
+   *                   properties:
+   *                     id:
+   *                       type: integer
+   *                       example: 1
+   *                     nombre:
+   *                       type: string
+   *                       example: 'Juan Pérez'
+   *                     email:
+   *                       type: string
+   *                       format: email
+   *                       example: 'juan@aquachile.cl'
+   *                     rol:
+   *                       type: string
+   *                       enum: [admin, analista, evaluador, jefatura]
+   *                       example: 'analista'
+   *       '400':
+   *         description: Email y password requeridos
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: 'Email y password requeridos'
+   *       '401':
+   *         description: Credenciales inválidas
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/UnauthorizedErrorResponse'
+   *             example:
+   *               error: 'Credenciales inválidas'
+   *       '500':
+   *         description: Error interno del servidor
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: 'Error interno'
+   */
   app.post('/api/auth/login', async (req, res) => {
     try {
       const { email, password } = req.body;
@@ -206,7 +285,63 @@ export function createApp(injectedPool) {
     }
   });
 
-  // POST /api/auth/refresh - Refresh access token using refresh token
+  /**
+   * @openapi
+   * /api/auth/refresh:
+   *   post:
+   *     summary: Renovar access token usando refresh token
+   *     description: Obtiene un nuevo access token JWT utilizando el refresh token (desde cookie httpOnly o body). Rota el refresh token por seguridad.
+   *     tags: [Auth]
+   *     requestBody:
+   *       required: false
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               refreshToken:
+   *                 type: string
+   *                 description: Refresh token (opcional si se envía como cookie httpOnly)
+   *                 example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+   *     responses:
+   *       '200':
+   *         description: Token renovado exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/RefreshResponse'
+   *             example:
+   *               accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+   *               user:
+   *                 id: 1
+   *       '401':
+   *         description: Refresh token requerido, inválido o revocado
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/UnauthorizedErrorResponse'
+   *             examples:
+   *               missing:
+   *                 summary: Refresh token requerido
+   *                 value:
+   *                   error: 'Refresh token requerido'
+   *               invalid:
+   *                 summary: Token inválido
+   *                 value:
+   *                   error: 'Refresh token inválido'
+   *               revoked:
+   *                 summary: Token revocado
+   *                 value:
+   *                   error: 'Refresh token inválido o revocado'
+   *       '500':
+   *         description: Error interno del servidor
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: 'Error renovando token'
+   */
   app.post('/api/auth/refresh', async (req, res) => {
     try {
       const refreshToken = req.cookies?.refreshToken || req.body.refreshToken;
@@ -242,7 +377,51 @@ export function createApp(injectedPool) {
     }
   });
 
-  // POST /api/auth/logout - Logout and revoke refresh token
+  /**
+   * @openapi
+   * /api/auth/logout:
+   *   post:
+   *     summary: Cerrar sesión y revocar refresh token
+   *     description: Invalida el refresh token del usuario y limpia la cookie httpOnly. Requiere autenticación (access token válido).
+   *     tags: [Auth]
+   *     security:
+   *       - bearerAuth: []
+   *     responses:
+   *       '200':
+   *         description: Logout exitoso
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 success:
+   *                   type: boolean
+   *                   example: true
+   *       '401':
+   *         description: No autorizado - Token de acceso inválido o expirado
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/UnauthorizedErrorResponse'
+   *             example:
+   *               error: 'No autorizado - Token inválido o expirado'
+   *       '403':
+   *         description: Prohibido - Permisos insuficientes
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ForbiddenErrorResponse'
+   *             example:
+   *               error: 'No tiene permisos para realizar esta acción'
+   *       '500':
+   *         description: Error interno del servidor
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: 'Error en logout'
+   */
   app.post('/api/auth/logout', verifyToken, async (req, res) => {
     try {
       const refreshToken = req.cookies?.refreshToken;
@@ -261,6 +440,52 @@ export function createApp(injectedPool) {
   // ENDPOINTS DEL DASHBOARD
   // ============================================
 
+  /**
+   * @openapi
+   * /api/dashboard/stats:
+   *   get:
+   *     summary: Obtener estadísticas del dashboard
+   *     description: Retorna métricas agregadas para el dashboard principal (total candidatos, solicitudes pendientes, en proceso y completadas)
+   *     tags:
+   *       - Dashboard
+   *     security:
+   *       - bearerAuth: []
+   *     responses:
+   *       '200':
+   *         description: Estadísticas obtenidas exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 totalCandidatos:
+   *                   type: integer
+   *                   description: Total de candidatos registrados
+   *                   example: 1250
+   *                 pendientes:
+   *                   type: integer
+   *                   description: Solicitudes en estado Pendiente
+   *                   example: 45
+   *                 enProceso:
+   *                   type: integer
+   *                   description: Solicitudes en estado En Proceso
+   *                   example: 120
+   *                 completadas:
+   *                   type: integer
+   *                   description: Solicitudes en estado Completado o Finalizada
+   *                   example: 89
+   *             example:
+   *               totalCandidatos: 1250
+   *               pendientes: 45
+   *               enProceso: 120
+   *               completadas: 89
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   // GET /api/dashboard/stats - Estadísticas para el dashboard
   app.get('/api/dashboard/stats', verifyToken, async (req, res) => {
     try {
@@ -286,10 +511,64 @@ export function createApp(injectedPool) {
   // ENDPOINTS CANDIDATOS
   // ============================================
 
-  // GET /api/candidatos - Listar todos los candidatos con filtros
-  // Query params:
-  //   - estado: filtrar por estado (nuevo, entrevistado, cancelado, contratado, rechazado)
-  //   - availableForSolicitud: true -> solo candidatos con estado='entrevistado' SIN solicitud pendiente/en proceso
+  /**
+   * @openapi
+   * /api/candidatos:
+   *   get:
+   *     summary: Listar candidatos con filtros y paginación
+   *     description: Obtiene una lista de candidatos aplicando filtros opcionales. Si `availableForSolicitud=true`, retorna solo candidatos en estado 'entrevistado' que no tienen solicitud pendiente o en proceso.
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - $ref: '#/components/parameters/EstadoCandidato'
+   *       - name: availableForSolicitud
+   *         in: query
+   *         description: Filtrar candidatos disponibles para crear solicitud (estado=entrevistado sin solicitud pendiente/en proceso)
+   *         schema:
+   *           type: boolean
+   *           default: false
+   *         example: true
+   *       - $ref: '#/components/parameters/Page'
+   *       - $ref: '#/components/parameters/Limit'
+   *       - $ref: '#/components/parameters/SortBy'
+   *       - $ref: '#/components/parameters/SortOrder'
+   *     responses:
+   *       '200':
+   *         description: Lista de candidatos obtenida exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/CandidateListResponse'
+   *             examples:
+   *               success:
+   *                 summary: Respuesta exitosa
+   *                 value:
+   *                   success: true
+   *                   data:
+   *                     - id: 1
+   *                       rut: "12.345.678-9"
+   *                       nombre: "Juan"
+   *                       apellidoPaterno: "Pérez"
+   *                       email: "juan.perez@email.com"
+   *                       estado: "entrevistado"
+   *                       createdAt: "2024-01-15T10:30:00.000Z"
+   *                   pagination:
+   *                     page: 1
+   *                     limit: 20
+   *                     total: 1
+   *                     totalPages: 1
+   *                     hasNext: false
+   *                     hasPrev: false
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.get('/api/candidatos', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { estado, availableForSolicitud } = req.query;
@@ -332,7 +611,91 @@ export function createApp(injectedPool) {
     }
   });
 
-  // POST /api/candidatos - Crear nuevo candidato
+  /**
+   * @openapi
+   * /api/candidatos:
+   *   post:
+   *     summary: Crear un nuevo candidato
+   *     description: Crea un nuevo candidato en el sistema. Requiere autenticación y rol analista o admin. Soporta subida opcional de CV via multipart/form-data (campo 'cv').
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         multipart/form-data:
+   *           schema:
+   *             type: object
+   *             required: [rut]
+   *             properties:
+   *               rut:
+   *                 type: string
+   *                 pattern: '^\\d{1,2}\\.\\d{3}\\.\\d{3}[-][0-9kK]{1}$'
+   *                 description: RUT chileno con formato XX.XXX.XXX-X (obligatorio)
+   *                 example: '12.345.678-9'
+   *               nombre:
+   *                 type: string
+   *                 maxLength: 100
+   *                 example: 'Juan'
+   *               email:
+   *                 type: string
+   *                 format: email
+   *                 example: 'juan.perez@email.com'
+   *               cargo:
+   *                 type: string
+   *                 maxLength: 100
+   *                 nullable: true
+   *                 example: 'Ingeniero DevOps'
+   *               familia_cargo:
+   *                 type: string
+   *                 maxLength: 100
+   *                 nullable: true
+   *                 example: 'Tecnología'
+   *               comentarios:
+   *                 type: string
+   *                 maxLength: 2000
+   *                 nullable: true
+   *                 example: 'Candidato con experiencia en AWS'
+   *               fecha_reunion:
+   *                 type: string
+   *                 format: date-time
+   *                 nullable: true
+   *                 description: Fecha programada para la entrevista
+   *                 example: '2024-01-20T10:00:00-03:00'
+   *               cv:
+   *                 type: string
+   *                 format: binary
+   *                 description: Archivo CV (PDF, DOC, DOCX - máx 5MB)
+   *     responses:
+   *       '201':
+   *         description: Candidato creado exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/Candidate'
+   *             examples:
+   *               success:
+   *                 summary: Candidato creado
+   *                 value:
+   *                   id: 1
+   *                   rut: "12.345.678-9"
+   *                   nombre: "Juan"
+   *                   email: "juan.perez@email.com"
+   *                   cargo: "Ingeniero DevOps"
+   *                   familia_cargo: "Tecnología"
+   *                   estado: "nuevo"
+   *                   createdAt: "2024-01-15T10:30:00.000Z"
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '409':
+   *         $ref: '#/components/responses/ConflictError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.post('/api/candidatos', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { nombre, email, cargo, familia_cargo, rut, comentarios, fecha_reunion } = req.body;
@@ -461,7 +824,110 @@ export function createApp(injectedPool) {
     }
   });
 
-  // DELETE /api/candidatos/:id - Eliminar candidato
+  /**
+   * @openapi
+   * /api/candidatos/{id}:
+   *   get:
+   *     summary: Obtener un candidato por ID
+   *     description: Retorna los detalles completos de un candidato específico.
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID único del candidato
+   *         schema:
+   *           type: integer
+   *           minimum: 1
+   *         example: 1
+   *     responses:
+   *       '200':
+   *         description: Candidato encontrado
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/Candidate'
+   *             examples:
+   *               success:
+   *                 summary: Candidato encontrado
+   *                 value:
+   *                   id: 1
+   *                   rut: "12.345.678-9"
+   *                   nombre: "Juan"
+   *                   apellidoPaterno: "Pérez"
+   *                   email: "juan.perez@email.com"
+   *                   cargo: "Ingeniero DevOps"
+   *                   familia_cargo: "Tecnología"
+   *                   estado: "entrevistado"
+   *                   fecha_reunion: "2024-01-20T10:00:00.000Z"
+   *                   cv_url: "https://drive.google.com/file/d/abc123/view"
+   *                   createdAt: "2024-01-15T10:30:00.000Z"
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
+  app.get('/api/candidatos/:id', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const result = await pool.query('SELECT * FROM candidatos WHERE id = $1', [id]);
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: 'Candidato no encontrado' });
+      }
+      res.json(result.rows[0]);
+    } catch (error) {
+      console.error('Error al obtener candidato:', error);
+      res.status(500).json({ error: getErrorMessage(error) });
+    }
+  });
+
+  /**
+   * @openapi
+   * /api/candidatos/{id}:
+   *   delete:
+   *     summary: Eliminar un candidato
+   *     description: Elimina permanentemente un candidato del sistema. Requiere rol analista, evaluador o admin.
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID único del candidato a eliminar
+   *         schema:
+   *           type: integer
+   *           minimum: 1
+   *         example: 1
+   *     responses:
+   *       '200':
+   *         description: Candidato eliminado exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 success:
+   *                   type: boolean
+   *                   example: true
+   *                 message:
+   *                   type: string
+   *                   example: 'Candidato eliminado correctamente'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.delete('/api/candidatos/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -479,7 +945,68 @@ export function createApp(injectedPool) {
     }
   });
 
-  // POST /api/candidatos/:id/complete-interview - Completar entrevista (cambia estado a 'entrevistado')
+  /**
+   * @openapi
+   * /api/candidatos/{id}/complete-interview:
+   *   post:
+   *     summary: Completar entrevista de un candidato
+   *     description: Cambia el estado del candidato a 'entrevistado' si la fecha de entrevista ya pasó (con buffer de 1 minuto). Requiere rol analista o admin.
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID único del candidato
+   *         schema:
+   *           type: integer
+   *           minimum: 1
+   *         example: 1
+   *     responses:
+   *       '200':
+   *         description: Entrevista completada, estado actualizado a 'entrevistado'
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/Candidate'
+   *             examples:
+   *               success:
+   *                 summary: Entrevista completada
+   *                 value:
+   *                   id: 1
+   *                   rut: "12.345.678-9"
+   *                   nombre: "Juan"
+   *                   email: "juan.perez@email.com"
+   *                   estado: "entrevistado"
+   *                   fecha_reunion: "2024-01-20T10:00:00.000Z"
+   *                   updatedAt: "2024-01-20T11:30:00.000Z"
+   *       '400':
+   *         description: La entrevista aún no ha finalizado o no hay fecha programada
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             examples:
+   *               no_fecha:
+   *                 summary: Sin fecha de entrevista
+   *                 value:
+   *                   error: "El candidato no tiene fecha de entrevista programada"
+   *               not_finished:
+   *                 summary: Entrevista no finalizada
+   *                 value:
+   *                   error: "La entrevista aún no ha finalizado"
+   *                   fechaReunion: "2024-01-20T10:00:00.000Z"
+   *                   bufferEnd: "2024-01-20T10:01:00.000Z"
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.post('/api/candidatos/:id/complete-interview', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -526,7 +1053,103 @@ export function createApp(injectedPool) {
     }
   });
 
-  // PUT /api/candidatos/:id - Actualizar candidato (para entrevista)
+  /**
+   * @openapi
+   * /api/candidatos/{id}:
+   *   put:
+   *     summary: Actualizar un candidato
+   *     description: Actualiza los datos de un candidato existente. Permite actualización parcial de campos y subida opcional de CV via multipart/form-data (campo 'cv'). Requiere rol analista o admin.
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID único del candidato
+   *         schema:
+   *           type: integer
+   *           minimum: 1
+   *         example: 1
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         multipart/form-data:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               nombre:
+   *                 type: string
+   *                 maxLength: 100
+   *                 example: 'Juan Carlos'
+   *               email:
+   *                 type: string
+   *                 format: email
+   *                 example: 'juan.carlos@email.com'
+   *               cargo:
+   *                 type: string
+   *                 maxLength: 100
+   *                 nullable: true
+   *                 example: 'Senior DevOps Engineer'
+   *               familia_cargo:
+   *                 type: string
+   *                 maxLength: 100
+   *                 nullable: true
+   *                 example: 'Tecnología'
+   *               rut:
+   *                 type: string
+   *                 pattern: '^\\d{1,2}\\.\\d{3}\\.\\d{3}[-][0-9kK]{1}$'
+   *                 description: RUT chileno con formato XX.XXX.XXX-X
+   *                 example: '12.345.678-9'
+   *               comentarios:
+   *                 type: string
+   *                 maxLength: 2000
+   *                 nullable: true
+   *                 example: 'Actualizado: candidato con certificación AWS'
+   *               fecha_reunion:
+   *                 type: string
+   *                 format: date-time
+   *                 nullable: true
+   *                 description: Fecha programada para la entrevista
+   *                 example: '2024-01-25T10:00:00-03:00'
+   *               cv:
+   *                 type: string
+   *                 format: binary
+   *                 description: Nuevo archivo CV (PDF, DOC, DOCX - máx 5MB)
+   *     responses:
+   *       '200':
+   *         description: Candidato actualizado exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/Candidate'
+   *             examples:
+   *               success:
+   *                 summary: Candidato actualizado
+   *                 value:
+   *                   id: 1
+   *                   rut: "12.345.678-9"
+   *                   nombre: "Juan Carlos"
+   *                   email: "juan.carlos@email.com"
+   *                   cargo: "Senior DevOps Engineer"
+   *                   familia_cargo: "Tecnología"
+   *                   estado: "entrevistado"
+   *                   fecha_reunion: "2024-01-25T10:00:00.000Z"
+   *                   cv_url: "https://drive.google.com/file/d/abc123/view"
+   *                   updatedAt: "2024-01-20T11:30:00.000Z"
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '409':
+   *         $ref: '#/components/responses/ConflictError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.put('/api/candidatos/:id', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -622,7 +1245,78 @@ export function createApp(injectedPool) {
     }
   });
 
-  // POST /api/candidatos/:id/cancel - Cancelar entrevista con razón
+  /**
+   * @openapi
+   * /api/candidatos/{id}/cancel:
+   *   post:
+   *     summary: Cancelar entrevista de un candidato
+   *     description: Cancela la entrevista programada de un candidato, limpia la fecha de reunión y agrega la razón de cancelación a los comentarios. Envía email de notificación al candidato y elimina el evento de Google Calendar si existe. Requiere rol analista o admin.
+   *     tags: [Candidatos]
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID único del candidato
+   *         schema:
+   *           type: integer
+   *           minimum: 1
+   *         example: 1
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [reason]
+   *             properties:
+   *               reason:
+   *                 type: string
+   *                 minLength: 1
+   *                 maxLength: 2000
+   *                 description: Razón de la cancelación
+   *                 example: 'El candidato no cumple con los requisitos técnicos mínimos'
+   *     responses:
+   *       '200':
+   *         description: Entrevista cancelada exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 success:
+   *                   type: boolean
+   *                   example: true
+   *                 message:
+   *                   type: string
+   *                   example: 'Entrevista cancelada correctamente'
+   *                 candidate:
+   *                   $ref: '#/components/schemas/Candidate'
+   *             examples:
+   *               success:
+   *                 summary: Entrevista cancelada
+   *                 value:
+   *                   success: true
+   *                   message: "Entrevista cancelada correctamente"
+   *                   candidate:
+   *                     id: 1
+   *                     rut: "12.345.678-9"
+   *                     nombre: "Juan"
+   *                     email: "juan.perez@email.com"
+   *                     fecha_reunion: null
+   *                     comentarios: "Comentarios previos\n\n[CANCELADO - 20/01/2024, 15:30:00]: El candidato no cumple con los requisitos técnicos mínimos"
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.post('/api/candidatos/:id/cancel', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -706,7 +1400,73 @@ export function createApp(injectedPool) {
   // ENDPOINTS SOLICITUDES
   // ============================================
 
-  // GET /api/solicitudes - Listar todas las solicitudes
+  /**
+   * @openapi
+   * /api/solicitudes:
+   *   get:
+   *     summary: Listar todas las solicitudes de jefatura
+   *     description: Obtiene la lista completa de solicitudes de contratación con información del candidato asociado
+   *     tags:
+   *       - Solicitudes
+   *     security:
+   *       - bearerAuth: []
+   *     responses:
+   *       '200':
+   *         description: Lista de solicitudes obtenida exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: array
+   *               items:
+   *                 type: object
+   *                 properties:
+   *                   id:
+   *                     type: integer
+   *                     example: 1
+   *                   candidato_id:
+   *                     type: integer
+   *                     example: 5
+   *                   analista_id:
+   *                     type: integer
+   *                     example: 2
+   *                   usuario_id:
+   *                     type: integer
+   *                     example: 2
+   *                   cargo_postulado:
+   *                     type: string
+   *                     example: "Ingeniero DevOps Senior"
+   *                   unidad:
+   *                     type: string
+   *                     example: "Tecnología"
+   *                   ubicacion:
+   *                     type: string
+   *                     example: "Santiago, Región Metropolitana"
+   *                   estado:
+   *                     type: string
+   *                     enum: [Pendiente, En Proceso, Completado, Finalizada, Rechazado]
+   *                     example: "Pendiente"
+   *                   fecha_solicitud:
+   *                     type: string
+   *                     format: date-time
+   *                     example: "2024-01-15T10:30:00.000Z"
+   *                   observaciones:
+   *                     type: string
+   *                     nullable: true
+   *                     example: "Urgente por proyecto nuevo"
+   *                   candidato_nombre:
+   *                     type: string
+   *                     example: "Juan Pérez"
+   *                   candidato_correo:
+   *                     type: string
+   *                     format: email
+   *                     example: "juan.perez@email.com"
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.get('/api/solicitudes', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const result = await pool.query(`
@@ -735,7 +1495,90 @@ export function createApp(injectedPool) {
     }
   });
 
-  // PUT /api/solicitudes/:id - Actualizar estado de solicitud
+  /**
+   * @openapi
+   * /api/solicitudes/{id}:
+   *   put:
+   *     summary: Actualizar estado de una solicitud
+   *     description: Actualiza el estado de una solicitud de jefatura existente. Solo se permite cambiar el campo 'estado'.
+   *     tags:
+   *       - Solicitudes
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID de la solicitud
+   *         schema:
+   *           type: integer
+   *           example: 1
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required:
+   *               - estado
+   *             properties:
+   *               estado:
+   *                 type: string
+   *                 enum: [Pendiente, En Proceso, Completado, Finalizada, Rechazado]
+   *                 description: Nuevo estado de la solicitud
+   *                 example: "En Proceso"
+   *     responses:
+   *       '200':
+   *         description: Solicitud actualizada exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 id:
+   *                   type: integer
+   *                   example: 1
+   *                 candidato_id:
+   *                   type: integer
+   *                   example: 5
+   *                 analista_id:
+   *                   type: integer
+   *                   example: 2
+   *                 usuario_id:
+   *                   type: integer
+   *                   example: 2
+   *                 cargo_postulado:
+   *                   type: string
+   *                   example: "Ingeniero DevOps Senior"
+   *                 unidad:
+   *                   type: string
+   *                   example: "Tecnología"
+   *                 ubicacion:
+   *                   type: string
+   *                   example: "Santiago, Región Metropolitana"
+   *                 estado:
+   *                   type: string
+   *                   enum: [Pendiente, En Proceso, Completado, Finalizada, Rechazado]
+   *                   example: "En Proceso"
+   *                 fecha_solicitud:
+   *                   type: string
+   *                   format: date-time
+   *                   example: "2024-01-15T10:30:00.000Z"
+   *                 observaciones:
+   *                   type: string
+   *                   nullable: true
+   *                   example: "Urgente por proyecto nuevo"
+   *       '400':
+   *         $ref: '#/components/responses/BadRequestError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.put('/api/solicitudes/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -766,7 +1609,47 @@ export function createApp(injectedPool) {
     }
   });
 
-  // DELETE /api/solicitudes/:id - Eliminar solicitud
+  /**
+   * @openapi
+   * /api/solicitudes/{id}:
+   *   delete:
+   *     summary: Eliminar una solicitud
+   *     description: Elimina permanentemente una solicitud de jefatura por su ID
+   *     tags:
+   *       - Solicitudes
+   *     security:
+   *       - bearerAuth: []
+   *     parameters:
+   *       - name: id
+   *         in: path
+   *         required: true
+   *         description: ID de la solicitud a eliminar
+   *         schema:
+   *           type: integer
+   *           example: 1
+   *     responses:
+   *       '200':
+   *         description: Solicitud eliminada exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 success:
+   *                   type: boolean
+   *                   example: true
+   *                 message:
+   *                   type: string
+   *                   example: "Solicitud eliminada correctamente"
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.delete('/api/solicitudes/:id', verifyToken, requireRole('analista', 'evaluador', 'admin'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -784,7 +1667,109 @@ export function createApp(injectedPool) {
     }
   });
 
-  // POST /api/solicitudes - Crear nueva solicitud
+  /**
+   * @openapi
+   * /api/solicitudes:
+   *   post:
+   *     summary: Crear nueva solicitud de jefatura
+   *     description: Crea una nueva solicitud de contratación para un candidato que ya ha sido entrevistado (estado 'entrevistado'). Requiere rol analista o admin.
+   *     tags:
+   *       - Solicitudes
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required:
+   *               - candidato_id
+   *               - analista_id
+   *               - cargo_postulado
+   *             properties:
+   *               candidato_id:
+   *                 type: integer
+   *                 description: ID del candidato (debe tener estado 'entrevistado')
+   *                 example: 5
+   *               analista_id:
+   *                 type: integer
+   *                 description: ID del analista que crea la solicitud
+   *                 example: 2
+   *               usuario_id:
+   *                 type: integer
+   *                 description: ID del usuario responsable (opcional, por defecto analista_id)
+   *                 example: 2
+   *               cargo_postulado:
+   *                 type: string
+   *                 description: Cargo al que postula el candidato
+   *                 example: "Ingeniero DevOps Senior"
+   *               unidad:
+   *                 type: string
+   *                 description: Unidad organizacional
+   *                 example: "Tecnología"
+   *               ubicacion:
+   *                 type: string
+   *                 description: Ubicación del cargo
+   *                 example: "Santiago, Región Metropolitana"
+   *               observaciones:
+   *                 type: string
+   *                 description: Observaciones adicionales
+   *                 example: "Urgente por proyecto nuevo"
+   *     responses:
+   *       '201':
+   *         description: Solicitud creada exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 id:
+   *                   type: integer
+   *                   example: 1
+   *                 candidato_id:
+   *                   type: integer
+   *                   example: 5
+   *                 analista_id:
+   *                   type: integer
+   *                   example: 2
+   *                 usuario_id:
+   *                   type: integer
+   *                   example: 2
+   *                 cargo_postulado:
+   *                   type: string
+   *                   example: "Ingeniero DevOps Senior"
+   *                 unidad:
+   *                   type: string
+   *                   example: "Tecnología"
+   *                 ubicacion:
+   *                   type: string
+   *                   example: "Santiago, Región Metropolitana"
+   *                 estado:
+   *                   type: string
+   *                   enum: [Pendiente, En Proceso, Completado, Finalizada, Rechazado]
+   *                   example: "Pendiente"
+   *                 fecha_solicitud:
+   *                   type: string
+   *                   format: date-time
+   *                   example: "2024-01-15T10:30:00.000Z"
+   *                 observaciones:
+   *                   type: string
+   *                   nullable: true
+   *                   example: "Urgente por proyecto nuevo"
+   *       '400':
+   *         $ref: '#/components/responses/BadRequestError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '409':
+   *         $ref: '#/components/responses/ConflictError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   app.post('/api/solicitudes', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { candidato_id, analista_id, usuario_id, cargo_postulado, unidad, ubicacion, observaciones } = req.body;
@@ -844,6 +1829,43 @@ export function createApp(injectedPool) {
   // ENDPOINTS USUARIOS
   // ============================================
 
+  /**
+   * @openapi
+   * /api/usuarios:
+   *   get:
+   *     summary: Listar todos los usuarios
+   *     description: Obtiene la lista completa de usuarios del sistema. Requiere rol admin o analista.
+   *     tags:
+   *       - Usuarios
+   *     security:
+   *       - bearerAuth: []
+   *     responses:
+   *       '200':
+   *         description: Lista de usuarios obtenida exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: array
+   *               items:
+   *                 $ref: '#/components/schemas/Usuario'
+   *             example:
+   *               - id: 1
+   *                 email: "admin@aquachile.cl"
+   *                 nombre: "Juan"
+   *                 apellido: "Pérez"
+   *                 nombreCompleto: "Juan Pérez"
+   *                 rol: "admin"
+   *                 telefono: "+56912345678"
+   *                 activo: true
+   *                 createdAt: "2024-01-01T00:00:00.000Z"
+   *                 updatedAt: "2024-01-15T10:30:00.000Z"
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   // GET /api/usuarios - Listar usuarios (analistas también necesitan ver usuarios para crear solicitudes)
   app.get('/api/usuarios', verifyToken, requireRole('admin', 'analista'), async (req, res) => {
     try {
@@ -855,6 +1877,58 @@ export function createApp(injectedPool) {
     }
   });
 
+  /**
+   * @openapi
+   * /api/usuarios:
+   *   post:
+   *     summary: Crear un nuevo usuario
+   *     description: Crea un nuevo usuario en el sistema. Requiere rol admin.
+   *     tags:
+   *       - Usuarios
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             $ref: '#/components/schemas/UsuarioInput'
+   *           example:
+   *             nombre: "Juan"
+   *             apellido: "Pérez"
+   *             correo: "juan.perez@aquachile.cl"
+   *             rol: "analista"
+   *             telefono: "+56912345678"
+   *             password: "Password123!"
+   *             activo: true
+   *     responses:
+   *       '201':
+   *         description: Usuario creado exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/Usuario'
+   *             example:
+   *               id: 5
+   *               nombre: "Juan"
+   *               apellido: "Pérez"
+   *               correo: "juan.perez@aquachile.cl"
+   *               rol: "analista"
+   *               telefono: "+56912345678"
+   *               activo: true
+   *               createdAt: "2024-01-15T10:30:00.000Z"
+   *               updatedAt: "2024-01-15T10:30:00.000Z"
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '409':
+   *         $ref: '#/components/responses/ConflictError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   */
   // POST /api/usuarios - Crear usuario
   app.post('/api/usuarios', verifyToken, requireRole('admin'), async (req, res) => {
     try {
@@ -872,6 +1946,42 @@ export function createApp(injectedPool) {
     }
   });
 
+  /**
+   * @openapi
+   * /api/health:
+   *   get:
+   *     summary: Verificar estado de la API
+   *     description: Endpoint público para comprobar que el servicio está funcionando correctamente. No requiere autenticación.
+   *     tags: [Health]
+   *     responses:
+   *       '200':
+   *         description: Servicio operativo
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 status:
+   *                   type: string
+   *                   enum: [ok]
+   *                   example: 'ok'
+   *                 timestamp:
+   *                   type: string
+   *                   format: date-time
+   *                   description: Timestamp ISO 8601 de la respuesta
+   *                   example: '2024-01-15T10:30:00.000Z'
+   *             example:
+   *               status: 'ok'
+   *               timestamp: '2024-01-15T10:30:00.000Z'
+   *       '500':
+   *         description: Error interno del servidor
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: 'Error interno'
+   */
   // Health check
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -886,6 +1996,108 @@ export function createApp(injectedPool) {
   // ENDPOINT IA - Preguntas de entrevista
   // ============================================
 
+  /**
+   * @openapi
+   * /api/ia/preguntas-entrevista:
+   *   post:
+   *     summary: Generar preguntas de entrevista personalizadas con IA
+   *     description: Genera un conjunto de preguntas de entrevista adaptadas al cargo, familia de cargo y unidad de la solicitud especificada. Requiere autenticación y rol analista o admin.
+   *     tags: [IA]
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required:
+   *               - solicitud_id
+   *             properties:
+   *               solicitud_id:
+   *                 type: integer
+   *                 minimum: 1
+   *                 description: ID de la solicitud de jefatura para la cual generar preguntas
+   *                 example: 15
+   *           example:
+   *             solicitud_id: 15
+   *     responses:
+   *       '200':
+   *         description: Preguntas generadas exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 preguntas:
+   *                   type: array
+   *                   items:
+   *                     type: object
+   *                     properties:
+   *                       categoria:
+   *                         type: string
+   *                         enum: [tecnica, comportamental, situacional, cultural, idiomas]
+   *                         example: "tecnica"
+   *                       pregunta:
+   *                         type: string
+   *                         example: "¿Cómo diseñarías una arquitectura escalable para un sistema de alta disponibilidad?"
+   *                       objetivo:
+   *                         type: string
+   *                         example: "Evaluar conocimientos de arquitectura de sistemas distribuidos"
+   *                       peso:
+   *                         type: number
+   *                         minimum: 1
+   *                         maximum: 5
+   *                         example: 5
+   *                 meta:
+   *                   type: object
+   *                   properties:
+   *                     cargo:
+   *                       type: string
+   *                       example: "Ingeniero DevOps Senior"
+   *                     familia_cargo:
+   *                       type: string
+   *                       example: "Tecnología"
+   *                     unidad:
+   *                       type: string
+   *                       example: "Infraestructura Cloud"
+   *                     totalPreguntas:
+   *                       type: integer
+   *                       example: 12
+   *             example:
+   *               preguntas:
+   *                 - categoria: "tecnica"
+   *                   pregunta: "¿Cómo diseñarías una arquitectura escalable para un sistema de alta disponibilidad?"
+   *                   objetivo: "Evaluar conocimientos de arquitectura de sistemas distribuidos"
+   *                   peso: 5
+   *                 - categoria: "comportamental"
+   *                   pregunta: "Cuéntame de una vez que resolviste un incidente crítico en producción bajo presión."
+   *                   objetivo: "Evaluar manejo de estrés y resolución de problemas"
+   *                   peso: 4
+   *               meta:
+   *                 cargo: "Ingeniero DevOps Senior"
+   *                 familia_cargo: "Tecnología"
+   *                 unidad: "Infraestructura Cloud"
+   *                 totalPreguntas: 12
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   *       '502':
+   *         description: Error en el servicio de IA
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: "Error en el servicio de IA: Límite de tokens excedido"
+   */
   // TODO(JWT): proteger con middleware de autenticación y rol
   app.post('/api/ia/preguntas-entrevista', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
@@ -932,6 +2144,173 @@ export function createApp(injectedPool) {
 
   // ENDPOINT IA - Análisis de CV para potencial de candidato
   // ============================================
+
+  /**
+   * @openapi
+   * /api/ia/analizar-cv:
+   *   post:
+   *     summary: Analizar CV de candidato con IA para evaluar potencial
+   *     description: Extrae el texto del CV del candidato (desde archivo local o Google Drive) y utiliza IA para analizar su potencial para el cargo, considerando competencias técnicas, experiencia, formación y encaje cultural. Requiere autenticación y rol analista o admin.
+   *     tags: [IA]
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required:
+   *               - candidato_id
+   *             properties:
+   *               candidato_id:
+   *                 type: integer
+   *                 minimum: 1
+   *                 description: ID del candidato cuyo CV se analizará
+   *                 example: 42
+   *           example:
+   *             candidato_id: 42
+   *     responses:
+   *       '200':
+   *         description: Análisis completado exitosamente
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 resumen_ejecutivo:
+   *                   type: string
+   *                   description: Resumen ejecutivo del análisis de potencial
+   *                   example: "Candidato con 8 años de experiencia en DevOps y Cloud. Fuerte perfil técnico en AWS, Kubernetes y CI/CD. Experiencia liderando migraciones complejas. Buen encaje cultural para equipos ágiles."
+   *                 competencias:
+   *                   type: array
+   *                   items:
+   *                     type: object
+   *                     properties:
+   *                       nombre:
+   *                         type: string
+   *                         example: "Cloud Architecture"
+   *                       nivel:
+   *                         type: string
+   *                         enum: [basico, intermedio, avanzado, experto]
+   *                         example: "avanzado"
+   *                       evidencia:
+   *                         type: string
+   *                         example: "Diseñó arquitectura multi-AZ en AWS para 500+ servicios"
+   *                       peso:
+   *                         type: number
+   *                         minimum: 1
+   *                         maximum: 5
+   *                         example: 5
+   *                 fortalezas:
+   *                   type: array
+   *                   items:
+   *                     type: string
+   *                   example: ["Experiencia en migraciones enterprise", "Certificaciones AWS vigentes", "Liderazgo técnico comprobado"]
+   *                 areas_mejora:
+   *                   type: array
+   *                   items:
+   *                     type: string
+   *                   example: ["Experiencia limitada en GCP", "Falta de experiencia en equipos >20 personas"]
+   *                 encaje_cultural:
+   *                   type: object
+   *                   properties:
+   *                     puntuacion:
+   *                       type: number
+   *                       minimum: 0
+   *                       maximum: 100
+   *                       example: 85
+   *                     observaciones:
+   *                       type: string
+   *                       example: "Valores alineados con cultura de innovación y excelencia operacional"
+   *                 puntaje_potencial:
+   *                   type: number
+   *                   minimum: 0
+   *                   maximum: 100
+   *                   description: Puntuación global de potencial (0-100)
+   *                   example: 82
+   *                 recomendacion:
+   *                   type: string
+   *                   enum: [muy_recomendado, recomendado, considerar_con_reservas, no_recomendado]
+   *                   example: "recomendado"
+   *                 meta:
+   *                   type: object
+   *                   properties:
+   *                     candidato:
+   *                       type: string
+   *                       example: "María González"
+   *                     cargo:
+   *                       type: string
+   *                       example: "Ingeniero DevOps Senior"
+   *                     familia_cargo:
+   *                       type: string
+   *                       example: "Tecnología"
+   *                     unidad:
+   *                       type: string
+   *                       example: "Infraestructura Cloud"
+   *                     cv_fuente:
+   *                       type: string
+   *                       enum: [local, google_drive]
+   *                       example: "google_drive"
+   *             example:
+   *               resumen_ejecutivo: "Candidato con 8 años de experiencia en DevOps y Cloud. Fuerte perfil técnico en AWS, Kubernetes y CI/CD. Experiencia liderando migraciones complejas. Buen encaje cultural para equipos ágiles."
+   *               competencias:
+   *                 - nombre: "Cloud Architecture"
+   *                   nivel: "avanzado"
+   *                   evidencia: "Diseñó arquitectura multi-AZ en AWS para 500+ servicios"
+   *                   peso: 5
+   *                 - nombre: "Kubernetes"
+   *                   nivel: "experto"
+   *                   evidencia: "Gestiona clusters EKS con 200+ nodos en producción"
+   *                   peso: 5
+   *                 - nombre: "CI/CD"
+   *                   nivel: "avanzado"
+   *                   evidencia: "Implementó pipelines GitLab CI para 50+ microservicios"
+   *                   peso: 4
+   *               fortalezas:
+   *                 - "Experiencia en migraciones enterprise"
+   *                 - "Certificaciones AWS vigentes"
+   *                 - "Liderazgo técnico comprobado"
+   *               areas_mejora:
+   *                 - "Experiencia limitada en GCP"
+   *                 - "Falta de experiencia en equipos >20 personas"
+   *               encaje_cultural:
+   *                 puntuacion: 85
+   *                 observaciones: "Valores alineados con cultura de innovación y excelencia operacional"
+   *               puntaje_potencial: 82
+   *               recomendacion: "recomendado"
+   *               meta:
+   *                 candidato: "María González"
+   *                 cargo: "Ingeniero DevOps Senior"
+   *                 familia_cargo: "Tecnología"
+   *                 unidad: "Infraestructura Cloud"
+   *                 cv_fuente: "google_drive"
+   *       '400':
+   *         $ref: '#/components/responses/ValidationError'
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '404':
+   *         $ref: '#/components/responses/NotFoundError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   *       '502':
+   *         description: Error en el servicio de IA o CV sin texto extraíble
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             examples:
+   *               no_cv:
+   *                 summary: Candidato sin CV
+   *                 value:
+   *                   error: "El candidato no tiene CV o el CV no tiene texto extraíble"
+   *               ai_error:
+   *                 summary: Error en servicio de IA
+   *                 value:
+   *                   error: "Error en el servicio de IA: Límite de tokens excedido"
+   */
   app.post('/api/ia/analizar-cv', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       const { candidato_id } = req.body;
@@ -1027,6 +2406,131 @@ export function createApp(injectedPool) {
 
   // ENDPOINT IA - Obtener mejor candidato por potencial
   // ============================================
+
+  /**
+   * @openapi
+   * /api/ia/mejor-candidato:
+   *   get:
+   *     summary: Obtener el mejor candidato según análisis de potencial con IA
+   *     description: Analiza los CVs de los 20 candidatos más recientes que tienen CV disponible (local o Google Drive) y retorna el candidato con mayor puntuación de potencial. Útil para jefatura para identificar rápidamente al candidato más prometedor. Requiere autenticación y rol analista o admin.
+   *     tags: [IA]
+   *     security:
+   *       - bearerAuth: []
+   *     responses:
+   *       '200':
+   *         description: Mejor candidato identificado (o null si no hay candidatos con CV)
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 mejorCandidato:
+   *                   type: object
+   *                   nullable: true
+   *                   properties:
+   *                     id:
+   *                       type: integer
+   *                       example: 42
+   *                     nombre:
+   *                       type: string
+   *                       example: "María González"
+   *                     cargo:
+   *                       type: string
+   *                       example: "Ingeniero DevOps Senior"
+   *                     analisis:
+   *                       type: object
+   *                       properties:
+   *                         resumen_ejecutivo:
+   *                           type: string
+   *                           example: "Candidato con 8 años de experiencia en DevOps y Cloud..."
+   *                         competencias:
+   *                           type: array
+   *                           items:
+   *                             type: object
+   *                             properties:
+   *                               nombre:
+   *                                 type: string
+   *                               nivel:
+   *                                 type: string
+   *                                 enum: [basico, intermedio, avanzado, experto]
+   *                               evidencia:
+   *                                 type: string
+   *                               peso:
+   *                                 type: number
+   *                         fortalezas:
+   *                           type: array
+   *                           items:
+   *                             type: string
+   *                         areas_mejora:
+   *                           type: array
+   *                           items:
+   *                             type: string
+   *                         encaje_cultural:
+   *                           type: object
+   *                           properties:
+   *                             puntuacion:
+   *                               type: number
+   *                             observaciones:
+   *                               type: string
+   *                         puntaje_potencial:
+   *                           type: number
+   *                           minimum: 0
+   *                           maximum: 100
+   *                           example: 82
+   *                         recomendacion:
+   *                           type: string
+   *                           enum: [muy_recomendado, recomendado, considerar_con_reservas, no_recomendado]
+   *                           example: "recomendado"
+   *                         meta:
+   *                           type: object
+   *                           properties:
+   *                             candidato:
+   *                               type: string
+   *                             cargo:
+   *                               type: string
+   *                             familia_cargo:
+   *                               type: string
+   *                             unidad:
+   *                               type: string
+   *                             cv_fuente:
+   *                               type: string
+   *                               enum: [local, google_drive]
+   *                 mensaje:
+   *                   type: string
+   *                   nullable: true
+   *                   example: "No hay candidatos con CV para analizar"
+   *             examples:
+   *               with_candidate:
+   *                 summary: Mejor candidato encontrado
+   *                 value:
+   *                   mejorCandidato:
+   *                     id: 42
+   *                     nombre: "María González"
+   *                     cargo: "Ingeniero DevOps Senior"
+   *                     analisis:
+   *                       resumen_ejecutivo: "Candidato con 8 años de experiencia en DevOps y Cloud..."
+   *                       puntaje_potencial: 82
+   *                       recomendacion: "recomendado"
+   *               no_candidates:
+   *                 summary: No hay candidatos con CV
+   *                 value:
+   *                   mejorCandidato: null
+   *                   mensaje: "No hay candidatos con CV para analizar"
+   *       '401':
+   *         $ref: '#/components/responses/UnauthorizedError'
+   *       '403':
+   *         $ref: '#/components/responses/ForbiddenError'
+   *       '500':
+   *         $ref: '#/components/responses/InternalServerError'
+   *       '502':
+   *         description: Error en el servicio de IA durante el análisis en lote
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/ErrorResponse'
+   *             example:
+   *               error: "Error en el servicio de IA: Límite de tokens excedido"
+   */
   app.get('/api/ia/mejor-candidato', verifyToken, requireRole('analista', 'admin'), async (req, res) => {
     try {
       // Obtener candidatos que tienen CV y están en estado "Nuevo" o con solicitud pendiente

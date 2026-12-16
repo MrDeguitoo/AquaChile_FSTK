@@ -32,5 +32,27 @@ coverage/
 # Uploaded files (keep directory structure)
 server/uploads/*
 !server/uploads/.gitkeep
+server/uploads/cv-*.pdf
+
+# Logs de servidor
+server/server.log
+server/stderr.txt
+server/stdout.txt
+
+# PDFs y evidencias locales de prueba
+Evidencia_Vitest_Frontend.pdf
+Postman_Collection_Deploy.json
+docs/ERS.pdf
+docs/Evidencia_de_Vitest.pdf
+docs/IA_CLAUDE_CODE.md
+
+# Postman datos locales
+.postman/
+postman/
+
+# Carpetas artefacto Windows (paths mal formados)
+C:UsersjobarDocumentsGitHubAquaChile_FSTKclientsrc/
+UsersjobarDocumentsGitHubAquaChile_FSTKserver/
+
 .vercel
 .env*

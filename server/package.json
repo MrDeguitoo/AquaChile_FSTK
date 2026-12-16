@@ -20,7 +20,9 @@
     "googleapis": "^144.0.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.11.3",
-    "resend": "^4.0.0"
+    "resend": "^4.0.0",
+    "swagger-jsdoc": "^6.3.0",
+    "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^2.0.0",
