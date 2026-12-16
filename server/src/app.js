@@ -33,6 +33,8 @@ async function extractTextFromPDF(buffer) {
   return result.text;
 }
 import { registerGoogleRoutes } from './routes/google.js';
+import { registerOfertasRoutes } from './routes/ofertas.js';
+import { registerOfertasPublicasRoutes } from './routes/ofertasPublicas.js';
 
 dotenv.config();
 
@@ -881,6 +883,16 @@ export function createApp(injectedPool) {
   // GOOGLE SERVICES ROUTES (Email, Calendar, Drive)
   // ============================================
   registerGoogleRoutes(app, pool);
+
+  // ============================================
+  // OFERTAS ROUTES (CRUD analista/admin)
+  // ============================================
+  registerOfertasRoutes(app, pool);
+
+  // ============================================
+  // OFERTAS PUBLICAS ROUTES (Portal público - SIN auth)
+  // ============================================
+  registerOfertasPublicasRoutes(app, pool);
 
   // ============================================
   // ENDPOINT IA - Preguntas de entrevista
