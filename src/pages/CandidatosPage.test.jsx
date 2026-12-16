@@ -5,6 +5,8 @@ import { AuthProvider } from '../context/AuthContext';
 import CandidatosPage from './CandidatosPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 import AppLayout from '../layouts/AppLayout';
+import { vi } from 'vitest';
+import * as apiModule from '../api';
 
 // Usuario de prueba para autenticación
 const mockUser = {
@@ -14,9 +16,33 @@ const mockUser = {
   rol: 'analista',
 };
 
+// Helper to create a valid JWT token for testing
+const createTestToken = (payload) => {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const encodedHeader = btoa(JSON.stringify(header)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const encodedPayload = btoa(JSON.stringify(payload)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const signature = btoa('test-signature').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${encodedHeader}.${encodedPayload}.${signature}`;
+};
+
+const createValidPayload = (overrides = {}) => ({
+  sub: '1',
+  email: 'analista@aquachile.cl',
+  rol: 'analista',
+  nombre: 'Analista de Reclutamiento',
+  exp: Math.floor(Date.now() / 1000) + 3600,
+  ...overrides,
+});
+
 const renderCandidatosPage = () => {
-  // Setear sesión en localStorage antes de renderizar
-  localStorage.setItem('aquachile_session', JSON.stringify(mockUser));
+  // Set up localStorage with valid token and session (using AuthContext keys)
+  const validToken = createTestToken(createValidPayload());
+  localStorage.setItem('aq_access_token', validToken);
+  localStorage.setItem('aq_session', JSON.stringify({
+    user: mockUser,
+    loginTime: Date.now(),
+    expiresAt: Date.now() + 8 * 60 * 60 * 1000
+  }));
 
   return render(
     <MemoryRouter initialEntries={['/candidatos']}>
@@ -37,13 +63,21 @@ describe('CandidatosPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    global.fetch = vi.fn();
+    // Mock fetch for silent refresh - return a valid token
+    const validToken = createTestToken(createValidPayload());
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ accessToken: validToken, user: mockUser }),
+    });
+    // Mock api.candidates.list
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValue([]);
   });
 
-  it('muestra skeleton mientras carga', () => {
+  it('muestra skeleton mientras carga', async () => {
     // Simular fetch que no resuelve inmediatamente
     let resolveFetch;
-    global.fetch.mockImplementationOnce(() => new Promise(r => { resolveFetch = r; }));
+    vi.spyOn(apiModule.api.candidates, 'list').mockImplementationOnce(() => new Promise(r => { resolveFetch = r; }));
 
     renderCandidatosPage();
 
@@ -91,10 +125,7 @@ describe('CandidatosPage', () => {
       },
     ];
 
-    global.fetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => mockCandidatos,
-    });
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce(mockCandidatos);
 
     renderCandidatosPage();
 
@@ -114,15 +145,11 @@ describe('CandidatosPage', () => {
       expect(screen.getByText(/Entrevistados/)).toBeInTheDocument();
     });
 
-    expect(global.fetch).toHaveBeenCalledWith('/api/candidatos');
+    expect(apiModule.api.candidates.list).toHaveBeenCalledTimes(1);
   });
 
   it('muestra error si la API falla al cargar candidatos', async () => {
-    global.fetch.mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      statusText: 'Internal Server Error',
-    });
+    vi.spyOn(apiModule.api.candidates, 'list').mockRejectedValueOnce(new Error('HTTP 500: Internal Server Error'));
 
     renderCandidatosPage();
 
@@ -134,12 +161,9 @@ describe('CandidatosPage', () => {
   });
 
   it('permite reintentar carga tras error', async () => {
-    global.fetch
+    vi.spyOn(apiModule.api.candidates, 'list')
       .mockRejectedValueOnce(new Error('Network Error'))
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [],
-      });
+      .mockResolvedValueOnce([]);
 
     renderCandidatosPage();
 
@@ -150,15 +174,12 @@ describe('CandidatosPage', () => {
     await userEvent.click(screen.getByRole('button', { name: /Reintentar/i }));
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(apiModule.api.candidates.list).toHaveBeenCalledTimes(2);
     });
   });
 
   it('renderiza FormCandidato para crear nuevos candidatos', async () => {
-    global.fetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [],
-    });
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce([]);
 
     renderCandidatosPage();
 
@@ -205,9 +226,9 @@ describe('CandidatosPage', () => {
       estado: 'Nuevo',
     };
 
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => initialCandidatos })
-      .mockResolvedValueOnce({ ok: true, json: async () => newCandidato });
+    vi.spyOn(apiModule.api.candidates, 'list')
+      .mockResolvedValueOnce(initialCandidatos)
+      .mockResolvedValueOnce(newCandidato);
 
     renderCandidatosPage();
 

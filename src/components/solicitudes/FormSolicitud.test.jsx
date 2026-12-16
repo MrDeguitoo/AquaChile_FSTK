@@ -1,6 +1,32 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import FormSolicitud from './FormSolicitud';
+
+// Mock the API module
+vi.mock('../../api', () => ({
+  default: {
+    candidates: {
+      listAvailableForSolicitud: vi.fn(),
+    },
+    users: {
+      list: vi.fn(),
+    },
+    solicitudes: {
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    calendar: {
+      createEvaluationEvent: vi.fn(),
+    },
+    email: {
+      sendSolicitudNotification: vi.fn(),
+      sendEvaluationScheduled: vi.fn(),
+    },
+  },
+}));
+
+import api from '../../api';
 
 const candidatosPrueba = [
   { id: 1, nombre: 'Juan Pérez', correo: 'juan@aquachile.cl', cargo: 'Jefe de Centro de Cultivo' },
@@ -17,7 +43,14 @@ describe('FormSolicitud', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    global.fetch = vi.fn();
+    // Mock API responses
+    api.candidates.listAvailableForSolicitud.mockResolvedValue(candidatosPrueba);
+    api.users.list.mockResolvedValue(usuariosPrueba);
+    api.solicitudes.create.mockResolvedValue({ id: 1, estado: 'Pendiente' });
+    api.solicitudes.update.mockResolvedValue({ success: true });
+    api.calendar.createEvaluationEvent.mockResolvedValue({ success: true, event: { id: 'cal-1' } });
+    api.email.sendSolicitudNotification.mockResolvedValue({ success: true });
+    api.email.sendEvaluationScheduled.mockResolvedValue({ success: true });
   });
 
   const fillForm = async ({
@@ -26,16 +59,14 @@ describe('FormSolicitud', () => {
     ceco = 'CECO Planta Norte',
     ubicacion = 'Puerto Montt',
     observaciones = 'Observaciones de prueba',
-    // New fields for calendar/email
-    programarEvaluacion = false,
-    fechaEvaluacion = '',
-    horaEvaluacion = '09:00',
-    duracionEvaluacion = 90,
-    zonaHoraria = 'America/Santiago',
-    notificarAnalista = false,
-    notificarEvaluacion = false,
   } = {}) => {
     const user = userEvent.setup();
+
+    // Wait for candidates to load
+    await waitFor(() => {
+      const candidatoSelect = screen.getByLabelText(/Candidato \*/i);
+      expect(candidatoSelect).not.toBeDisabled();
+    });
 
     // Seleccionar candidato
     const candidatoSelect = screen.getByLabelText(/Candidato \*/i);
@@ -55,20 +86,9 @@ describe('FormSolicitud', () => {
 
     // Llenar observaciones
     await user.type(screen.getByPlaceholderText(/Motivo de la entrevista/i), observaciones);
-
-    // Calendar picker fields (if visible)
-    if (programarEvaluacion) {
-      if (fechaEvaluacion) {
-        await user.type(screen.getByLabelText(/Fecha \*/i), fechaEvaluacion);
-      }
-      if (horaEvaluacion) {
-        await user.type(screen.getByLabelText(/Hora \*/i), horaEvaluacion);
-      }
-      // Duration and timezone are selects, might need different handling
-    }
   };
 
-  it('renderiza todos los campos del formulario correctamente', () => {
+  it('renderiza todos los campos del formulario correctamente', async () => {
     render(
       <FormSolicitud
         onSolicitudCreated={mockOnSolicitudCreated}
@@ -77,15 +97,17 @@ describe('FormSolicitud', () => {
       />
     );
 
-    expect(screen.getByLabelText(/Candidato \*/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Analista Asignado \*/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Unidad \/ CECO \*/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Ubicación \*/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/Motivo de la entrevista/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Crear Solicitud/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Candidato \*/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Analista Asignado \*/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Unidad \/ CECO \*/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Ubicación \*/i)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/Motivo de la entrevista/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Crear Solicitud/i })).toBeInTheDocument();
+    });
   });
 
-  it('muestra solo analistas (rol analista) en el selector', () => {
+  it('muestra solo analistas (rol analista) en el selector', async () => {
     render(
       <FormSolicitud
         onSolicitudCreated={mockOnSolicitudCreated}
@@ -94,16 +116,18 @@ describe('FormSolicitud', () => {
       />
     );
 
-    const analistaSelect = screen.getByLabelText(/Analista Asignado \*/i);
-    const options = analistaSelect.querySelectorAll('option');
+    await waitFor(() => {
+      const analistaSelect = screen.getByLabelText(/Analista Asignado \*/i);
+      const options = analistaSelect.querySelectorAll('option');
 
-    // Solo debe haber opción "Seleccionar analista..." + 1 analista
-    expect(options).toHaveLength(2);
-    expect(options[1].textContent).toContain('Analista 1');
-    expect(options[1].textContent).not.toContain('Evaluador 1');
+      // Solo debe haber opción "Seleccionar analista..." + 1 analista
+      expect(options).toHaveLength(2);
+      expect(options[1].textContent).toContain('Analista 1');
+      expect(options[1].textContent).not.toContain('Evaluador 1');
+    });
   });
 
-  it('muestra CECOs disponibles en el dropdown', () => {
+  it('muestra CECOs disponibles en el dropdown', async () => {
     render(
       <FormSolicitud
         onSolicitudCreated={mockOnSolicitudCreated}
@@ -112,17 +136,19 @@ describe('FormSolicitud', () => {
       />
     );
 
-    const cecoSelect = screen.getByLabelText(/Unidad \/ CECO \*/i);
-    const options = cecoSelect.querySelectorAll('option');
+    await waitFor(() => {
+      const cecoSelect = screen.getByLabelText(/Unidad \/ CECO \*/i);
+      const options = cecoSelect.querySelectorAll('option');
 
-    // Debe tener opción por defecto + al menos CECO Planta Norte
-    expect(options.length).toBeGreaterThan(1);
-    // Verificar que CECO Planta Norte está en las opciones
-    const hasPlantaNorte = Array.from(options).some(opt => opt.textContent.includes('CECO Planta Norte'));
-    expect(hasPlantaNorte).toBe(true);
+      // Debe tener opción por defecto + al menos CECO Planta Norte
+      expect(options.length).toBeGreaterThan(1);
+      // Verificar que CECO Planta Norte está en las opciones
+      const hasPlantaNorte = Array.from(options).some(opt => opt.textContent.includes('CECO Planta Norte'));
+      expect(hasPlantaNorte).toBe(true);
+    });
   });
 
-  it('muestra ubicaciones disponibles en el dropdown', () => {
+  it('muestra ubicaciones disponibles en el dropdown', async () => {
     render(
       <FormSolicitud
         onSolicitudCreated={mockOnSolicitudCreated}
@@ -131,14 +157,16 @@ describe('FormSolicitud', () => {
       />
     );
 
-    const ubicacionSelect = screen.getByLabelText(/Ubicación \*/i);
-    const options = ubicacionSelect.querySelectorAll('option');
+    await waitFor(() => {
+      const ubicacionSelect = screen.getByLabelText(/Ubicación \*/i);
+      const options = ubicacionSelect.querySelectorAll('option');
 
-    // Debe tener opción por defecto + al menos Puerto Montt
-    expect(options.length).toBeGreaterThan(1);
-    // Verificar que Puerto Montt está en las opciones
-    const hasPuertoMontt = Array.from(options).some(opt => opt.textContent.includes('Puerto Montt'));
-    expect(hasPuertoMontt).toBe(true);
+      // Debe tener opción por defecto + al menos Puerto Montt
+      expect(options.length).toBeGreaterThan(1);
+      // Verificar que Puerto Montt está en las opciones
+      const hasPuertoMontt = Array.from(options).some(opt => opt.textContent.includes('Puerto Montt'));
+      expect(hasPuertoMontt).toBe(true);
+    });
   });
 
   it('muestra error si faltan campos obligatorios', async () => {
@@ -150,7 +178,10 @@ describe('FormSolicitud', () => {
       />
     );
 
-    await userEvent.click(screen.getByRole('button', { name: /Crear Solicitud/i }));
+    await waitFor(() => {
+      const button = screen.getByRole('button', { name: /Crear Solicitud/i });
+      userEvent.click(button);
+    });
 
     await waitFor(() => {
       expect(screen.getByText(/campos obligatorios/i)).toBeInTheDocument();
@@ -164,7 +195,7 @@ describe('FormSolicitud', () => {
       candidato_id: 1,
       analista_id: 1,
       usuario_id: 1,
-      cargo_postulado: '',
+      cargo_postulado: 'Jefe de Centro de Cultivo',
       unidad: 'CECO Planta Norte',
       ubicacion: 'Puerto Montt',
       observaciones: 'Observaciones de prueba',
@@ -172,10 +203,7 @@ describe('FormSolicitud', () => {
       fecha_solicitud: '2026-09-15',
     };
 
-    // Mock: 1. create solicitud, 2. send notification email (enabled by default)
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => mockResponse }) // create solicitud
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) }); // send notification email
+    api.solicitudes.create.mockResolvedValueOnce(mockResponse);
 
     render(
       <FormSolicitud
@@ -189,24 +217,15 @@ describe('FormSolicitud', () => {
     await userEvent.click(screen.getByRole('button', { name: /Crear Solicitud/i }));
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledTimes(2); // solicitud + notification email
-    });
-
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        '/api/solicitudes',
+      expect(api.solicitudes.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            candidato_id: 1,
-            analista_id: 1,
-            usuario_id: 1,
-            cargo_postulado: 'Jefe de Centro de Cultivo',
-            unidad: 'CECO Planta Norte',
-            ubicacion: 'Puerto Montt',
-            observaciones: 'Observaciones de prueba',
-          }),
+          candidato_id: 1,
+          analista_id: 1,
+          usuario_id: 1,
+          cargo_postulado: 'Jefe de Centro de Cultivo',
+          unidad: 'CECO Planta Norte',
+          ubicacion: 'Puerto Montt',
+          observaciones: 'Observaciones de prueba',
         })
       );
     });
@@ -217,10 +236,7 @@ describe('FormSolicitud', () => {
   });
 
   it('muestra error si la API falla', async () => {
-    global.fetch.mockResolvedValueOnce({
-      ok: false,
-      json: async () => ({ error: 'Error al crear solicitud' }),
-    });
+    api.solicitudes.create.mockRejectedValueOnce(new Error('Error al crear solicitud'));
 
     render(
       <FormSolicitud
@@ -244,9 +260,7 @@ describe('FormSolicitud', () => {
     const fetchPromise = new Promise((resolve) => {
       resolveFetch = resolve;
     });
-    global.fetch
-      .mockReturnValueOnce(fetchPromise) // create solicitud
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) }); // send notification email
+    api.solicitudes.create.mockReturnValueOnce(fetchPromise);
 
     render(
       <FormSolicitud
@@ -261,10 +275,7 @@ describe('FormSolicitud', () => {
 
     expect(screen.getByRole('button', { name: /Creando solicitud/i })).toBeDisabled();
 
-    resolveFetch({
-      ok: true,
-      json: async () => ({ id: 1 }),
-    });
+    resolveFetch({ id: 1, estado: 'Pendiente' });
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Crear Solicitud/i })).not.toBeDisabled();
@@ -272,9 +283,7 @@ describe('FormSolicitud', () => {
   });
 
   it('limpia el formulario después de crear exitosamente', async () => {
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 1, estado: 'Pendiente' }) }) // create solicitud
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) }); // send notification email
+    api.solicitudes.create.mockResolvedValueOnce({ id: 1, estado: 'Pendiente' });
 
     render(
       <FormSolicitud
@@ -296,10 +305,12 @@ describe('FormSolicitud', () => {
     });
 
     // Verificar que los campos se limpiaron (selects vuelven a opción por defecto)
-    expect(screen.getByLabelText(/Candidato \*/i).value).toBe('');
-    expect(screen.getByLabelText(/Analista Asignado \*/i).value).toBe('');
-    expect(screen.getByLabelText(/Unidad \/ CECO \*/i).value).toBe('');
-    expect(screen.getByLabelText(/Ubicación \*/i).value).toBe('');
-    expect(screen.getByPlaceholderText(/Motivo de la entrevista/i).value).toBe('');
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Candidato \*/i).value).toBe('');
+      expect(screen.getByLabelText(/Analista Asignado \*/i).value).toBe('');
+      expect(screen.getByLabelText(/Unidad \/ CECO \*/i).value).toBe('');
+      expect(screen.getByLabelText(/Ubicación \*/i).value).toBe('');
+      expect(screen.getByPlaceholderText(/Motivo de la entrevista/i).value).toBe('');
+    });
   });
 });

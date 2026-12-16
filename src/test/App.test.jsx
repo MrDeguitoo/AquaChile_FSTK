@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
@@ -8,9 +8,47 @@ import CandidatosPage from '../pages/CandidatosPage';
 import SolicitudesPage from '../pages/SolicitudesPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 import AppLayout from '../layouts/AppLayout';
+import { vi } from 'vitest';
+import * as apiModule from '../api';
+
+// Helper to create a valid JWT token for testing
+const createTestToken = (payload) => {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const encodedHeader = btoa(JSON.stringify(header)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const encodedPayload = btoa(JSON.stringify(payload)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const signature = btoa('test-signature').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${encodedHeader}.${encodedPayload}.${signature}`;
+};
+
+const createValidPayload = (overrides = {}) => ({
+  sub: '1',
+  email: 'analista@aquachile.cl',
+  rol: 'analista',
+  nombre: 'Analista de Reclutamiento',
+  exp: Math.floor(Date.now() / 1000) + 3600,
+  ...overrides,
+});
+
+const mockUser = {
+  id: 1,
+  nombre: 'Analista de Reclutamiento',
+  email: 'analista@aquachile.cl',
+  rol: 'analista',
+};
 
 // Wrapper que usa MemoryRouter para testing de navegación
 const renderWithRouter = (initialPath = '/login') => {
+  // Set up localStorage with valid token for protected routes
+  if (initialPath !== '/login') {
+    const validToken = createTestToken(createValidPayload());
+    localStorage.setItem('aq_access_token', validToken);
+    localStorage.setItem('aq_session', JSON.stringify({
+      user: mockUser,
+      loginTime: Date.now(),
+      expiresAt: Date.now() + 8 * 60 * 60 * 1000
+    }));
+  }
+
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
       <AuthProvider>
@@ -33,6 +71,18 @@ describe('App - Rutas', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // Mock fetch for silent refresh - return a valid token
+    const validToken = createTestToken(createValidPayload());
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ accessToken: validToken, user: mockUser }),
+    });
+    // Mock api.auth.login for login tests
+    vi.spyOn(apiModule.api.auth, 'login').mockResolvedValue({
+      accessToken: validToken,
+      user: mockUser
+    });
   });
 
   it('redirige a /login si no hay sesión', async () => {
@@ -44,10 +94,14 @@ describe('App - Rutas', () => {
     });
   });
 
-  it('muestra formulario de login en /login', () => {
-    renderWithRouter('/login');
+  it('muestra formulario de login en /login', async () => {
+    act(() => {
+      renderWithRouter('/login');
+    });
 
-    expect(screen.getByText('Ingresar al Sistema')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('Ingresar al Sistema')).toBeInTheDocument();
+    });
     expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
 });
@@ -56,6 +110,18 @@ describe('App - Login flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // Mock fetch for silent refresh - return a valid token
+    const validToken = createTestToken(createValidPayload());
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ accessToken: validToken, user: mockUser }),
+    });
+    // Mock login API
+    vi.spyOn(apiModule.api.auth, 'login').mockResolvedValue({
+      accessToken: validToken,
+      user: mockUser
+    });
   });
 
   it('permite login como analista y redirige a dashboard', async () => {

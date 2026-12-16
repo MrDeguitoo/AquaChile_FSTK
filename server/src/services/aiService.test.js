@@ -1,7 +1,34 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { generarPreguntasEntrevista, analizarCVPotencial, AiError, CRITERIOS, ADVERTENCIA } from './aiService.js';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 
-describe('aiService - generarPreguntasEntrevista', () => {
+// ============================================
+// Create fresh mocks for each test
+// ============================================
+
+function createGeminiMocks() {
+  const generateContentMock = vi.fn();
+  const GoogleGenAIMock = vi.fn().mockImplementation(() => ({
+    models: {
+      generateContent: generateContentMock,
+    },
+  }));
+  return { generateContentMock, GoogleGenAIMock };
+}
+
+// Import the base module (Ollama mode - no special env needed)
+let aiServiceModule;
+beforeAll(async () => {
+  // Ensure default env for base tests
+  process.env.AI_PROVIDER = 'ollama';
+  delete process.env.GEMINI_API_KEY;
+  vi.resetModules();
+  aiServiceModule = await import('./aiService.js');
+});
+
+// ============================================
+// Ollama Provider Tests (default AI_PROVIDER=ollama)
+// ============================================
+
+describe('aiService - generarPreguntasEntrevista (Ollama)', () => {
   let originalFetch;
   let fetchMock;
 
@@ -42,6 +69,7 @@ describe('aiService - generarPreguntasEntrevista', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
 
+    const { generarPreguntasEntrevista, CRITERIOS, ADVERTENCIA } = aiServiceModule;
     const resultado = await generarPreguntasEntrevista({
       cargo: 'Supervisor',
       familia: 'Operaciones',
@@ -80,6 +108,7 @@ describe('aiService - generarPreguntasEntrevista', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
 
+    const { generarPreguntasEntrevista } = aiServiceModule;
     const resultado = await generarPreguntasEntrevista({
       cargo: 'Test',
       familia: 'Test',
@@ -123,6 +152,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     await expect(generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' }))
       .rejects.toThrow(AiError);
 
@@ -143,6 +174,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
       })
     });
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
@@ -160,6 +193,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
       })
     });
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
@@ -175,6 +210,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
     genericError.name = 'GenericError';
     fetchMock.mockRejectedValue(genericError);
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
@@ -186,6 +223,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
 
   it('debe lanzar 502 si Ollama responde HTTP no OK', async () => {
     fetchMock.mockResolvedValue(mockOllamaError(500, 'Internal Server Error'));
+
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
 
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
@@ -199,12 +238,14 @@ describe('aiService - generarPreguntasEntrevista', () => {
   it('debe lanzar 503 si fetch rechaza por error de conexión', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
       expect(err).toBeInstanceOf(AiError);
       expect(err.status).toBe(503);
-      expect(err.message).toBe('No se puede conectar con Ollama');
+      expect(err.message).toBe('No se puede conectar con ollama');
     }
   });
 
@@ -213,12 +254,14 @@ describe('aiService - generarPreguntasEntrevista', () => {
     timeoutError.name = 'TimeoutError';
     fetchMock.mockRejectedValue(timeoutError);
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
       expect(err).toBeInstanceOf(AiError);
       expect(err.status).toBe(504);
-      expect(err.message).toBe('Timeout al conectar con Ollama');
+      expect(err.message).toBe('Timeout al conectar con ollama');
     }
   });
 
@@ -227,12 +270,14 @@ describe('aiService - generarPreguntasEntrevista', () => {
     abortError.name = 'AbortError';
     fetchMock.mockRejectedValue(abortError);
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
       expect(err).toBeInstanceOf(AiError);
       expect(err.status).toBe(504);
-      expect(err.message).toBe('Timeout al conectar con Ollama');
+      expect(err.message).toBe('Timeout al conectar con ollama');
     }
   });
 
@@ -242,6 +287,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
     ];
 
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
+
+    const { generarPreguntasEntrevista } = aiServiceModule;
 
     await generarPreguntasEntrevista({
       cargo: 'Supervisor de Calidad',
@@ -298,6 +345,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
 
+    const { generarPreguntasEntrevista } = aiServiceModule;
+
     // Pedir 20, debe limitar a 12
     await generarPreguntasEntrevista({
       cargo: 'Test',
@@ -316,6 +365,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
   it('debe recortar strings a 100 caracteres', async () => {
     const preguntasMock = [{ categoria: 'conductual', pregunta: 'Pregunta', objetivo: 'Objetivo' }];
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
+
+    const { generarPreguntasEntrevista } = aiServiceModule;
 
     const largo = 'a'.repeat(150);
     await generarPreguntasEntrevista({
@@ -342,6 +393,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
     const preguntasMock = [{ categoria: 'conductual', pregunta: 'Pregunta', objetivo: 'Objetivo' }];
     fetchMock.mockResolvedValue(mockOllamaResponse(preguntasMock));
 
+    const { generarPreguntasEntrevista } = aiServiceModule;
+
     await generarPreguntasEntrevista({
       cargo: null,
       familia: undefined,
@@ -365,6 +418,8 @@ describe('aiService - generarPreguntasEntrevista', () => {
       })
     });
 
+    const { generarPreguntasEntrevista, AiError } = aiServiceModule;
+
     try {
       await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
     } catch (err) {
@@ -384,6 +439,9 @@ describe('aiService - generarPreguntasEntrevista', () => {
     delete process.env.OLLAMA_MODEL;
     delete process.env.AI_TIMEOUT_MS;
 
+    vi.resetModules();
+    const { generarPreguntasEntrevista } = await import('./aiService.js');
+
     await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
 
     const [url, options] = fetchMock.mock.calls[0];
@@ -397,7 +455,7 @@ describe('aiService - generarPreguntasEntrevista', () => {
   });
 });
 
-describe('aiService - analizarCVPotencial', () => {
+describe('aiService - analizarCVPotencial (Ollama)', () => {
   let originalFetch;
   let fetchMock;
 
@@ -440,6 +498,8 @@ describe('aiService - analizarCVPotencial', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
 
+    const { analizarCVPotencial } = aiServiceModule;
+
     const resultado = await analizarCVPotencial({
       cvText: 'Experiencia en acuicultura por 10 años...',
       cargo: 'Jefe de Centro de Cultivo',
@@ -470,6 +530,8 @@ describe('aiService - analizarCVPotencial', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
 
+    const { analizarCVPotencial } = aiServiceModule;
+
     const resultado = await analizarCVPotencial({
       cvText: 'CV de prueba',
       cargo: 'Cargo Test',
@@ -491,6 +553,8 @@ describe('aiService - analizarCVPotencial', () => {
     };
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const { analizarCVPotencial } = aiServiceModule;
 
     const resultado = await analizarCVPotencial({
       cvText: 'CV de prueba',
@@ -514,6 +578,8 @@ describe('aiService - analizarCVPotencial', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
 
+    const { analizarCVPotencial } = aiServiceModule;
+
     const resultado = await analizarCVPotencial({
       cvText: 'CV de prueba',
       cargo: 'Cargo Test',
@@ -533,6 +599,8 @@ describe('aiService - analizarCVPotencial', () => {
         message: { content: 'no es json válido' }
       })
     });
+
+    const { analizarCVPotencial, AiError } = aiServiceModule;
 
     try {
       await analizarCVPotencial({
@@ -558,6 +626,8 @@ describe('aiService - analizarCVPotencial', () => {
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
 
+    const { analizarCVPotencial, AiError } = aiServiceModule;
+
     try {
       await analizarCVPotencial({
         cvText: 'CV de prueba',
@@ -575,6 +645,8 @@ describe('aiService - analizarCVPotencial', () => {
 
   it('debe lanzar 502 si Ollama responde HTTP no OK', async () => {
     fetchMock.mockResolvedValue(mockOllamaError(500, 'Internal Server Error'));
+
+    const { analizarCVPotencial, AiError } = aiServiceModule;
 
     try {
       await analizarCVPotencial({
@@ -594,6 +666,8 @@ describe('aiService - analizarCVPotencial', () => {
   it('debe lanzar 503 si fetch rechaza por error de conexión', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
+    const { analizarCVPotencial, AiError } = aiServiceModule;
+
     try {
       await analizarCVPotencial({
         cvText: 'CV de prueba',
@@ -605,7 +679,7 @@ describe('aiService - analizarCVPotencial', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(AiError);
       expect(err.status).toBe(503);
-      expect(err.message).toBe('No se puede conectar con Ollama');
+      expect(err.message).toBe('No se puede conectar con ollama');
     }
   });
 
@@ -613,6 +687,8 @@ describe('aiService - analizarCVPotencial', () => {
     const timeoutError = new Error('Timeout');
     timeoutError.name = 'TimeoutError';
     fetchMock.mockRejectedValue(timeoutError);
+
+    const { analizarCVPotencial, AiError } = aiServiceModule;
 
     try {
       await analizarCVPotencial({
@@ -625,7 +701,7 @@ describe('aiService - analizarCVPotencial', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(AiError);
       expect(err.status).toBe(504);
-      expect(err.message).toBe('Timeout al conectar con Ollama');
+      expect(err.message).toBe('Timeout al conectar con ollama');
     }
   });
 
@@ -639,6 +715,8 @@ describe('aiService - analizarCVPotencial', () => {
     };
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const { analizarCVPotencial } = aiServiceModule;
 
     const largo = 'a'.repeat(3000);
     await analizarCVPotencial({
@@ -667,6 +745,8 @@ describe('aiService - analizarCVPotencial', () => {
     };
 
     fetchMock.mockResolvedValue(mockOllamaResponse(analisisMock));
+
+    const { analizarCVPotencial } = aiServiceModule;
 
     await analizarCVPotencial({
       cvText: null,
@@ -702,6 +782,9 @@ describe('aiService - analizarCVPotencial', () => {
     delete process.env.OLLAMA_MODEL;
     delete process.env.AI_TIMEOUT_MS;
 
+    vi.resetModules();
+    const { analizarCVPotencial } = await import('./aiService.js');
+
     await analizarCVPotencial({
       cvText: 'CV de prueba',
       cargo: 'Cargo Test',
@@ -717,5 +800,434 @@ describe('aiService - analizarCVPotencial', () => {
     expect(body.model).toBe('llama3.2:3b');
 
     process.env = originalEnv;
+  });
+});
+
+// ============================================
+// Helper function to setup Gemini module fresh for each test
+// Uses vi.spyOn to mock getGeminiClient (exported for testing)
+// ============================================
+async function getGeminiModule(overrides = {}) {
+  // Create fresh mocks for this test
+  const { generateContentMock, GoogleGenAIMock } = createGeminiMocks();
+
+  // Apply environment overrides
+  process.env.AI_PROVIDER = 'gemini';
+  process.env.GEMINI_API_KEY = 'test-gemini-key';
+  process.env.GEMINI_MODEL = 'gemini-test-model';
+  process.env.AI_TIMEOUT_MS = '5000';
+
+  Object.assign(process.env, overrides);
+
+  // Reset modules and import fresh
+  vi.resetModules();
+  const mod = await import('./aiService.js');
+
+  // Use the test injection API
+  const mockClient = {
+    models: {
+      generateContent: generateContentMock,
+    },
+  };
+  mod.__setGeminiClientFactory(() => mockClient);
+
+  return { ...mod, generateContentMock, GoogleGenAIMock };
+}
+
+const mockGeminiResponse = (content) => ({
+  text: JSON.stringify(content),
+});
+
+// ============================================
+// Gemini Provider Tests (AI_PROVIDER=gemini)
+// ============================================
+describe('aiService - Gemini Provider (AI_PROVIDER=gemini)', () => {
+  let originalEnv;
+
+  beforeEach(() => {
+    originalEnv = { ...process.env };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    vi.clearAllMocks();
+  });
+
+  describe('generarPreguntasEntrevista with Gemini', () => {
+    it('debe devolver preguntas válidas usando Gemini', async () => {
+      const preguntasMock = [
+        { categoria: 'conductual', pregunta: '¿Cómo manejas el estrés?', objetivo: 'Evaluar manejo de estrés' },
+        { categoria: 'tecnica', pregunta: 'Explica el proceso X', objetivo: 'Evaluar conocimiento técnico' },
+      ];
+
+      const { generarPreguntasEntrevista, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse({ preguntas: preguntasMock }));
+
+      const resultado = await generarPreguntasEntrevista({
+        cargo: 'Supervisor',
+        familia: 'Operaciones',
+        unidad: 'Planta',
+        cantidad: 2,
+      });
+
+      expect(resultado.preguntas).toHaveLength(2);
+      expect(resultado.modelo).toBe('gemini-test-model');
+      expect(resultado.requiere_revision_humana).toBe(true);
+      expect(generateContentMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('debe lanzar 500 si GEMINI_API_KEY no está configurada', async () => {
+      const { generarPreguntasEntrevista, AiError } = await getGeminiModule({ GEMINI_API_KEY: '' });
+
+      try {
+        await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(500);
+        expect(err.message).toBe('GEMINI_API_KEY no configurada');
+      }
+    });
+
+    it('debe lanzar 500 si cliente Gemini no se puede inicializar', async () => {
+      const { generarPreguntasEntrevista, AiError } = await getGeminiModule();
+      // Make the factory return null to simulate initialization failure
+      const mod = await import('./aiService.js');
+      mod.__setGeminiClientFactory(() => null);
+
+      try {
+        await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(500);
+        expect(err.message).toBe('No se pudo inicializar cliente Gemini');
+      }
+    });
+
+    it('debe lanzar 502 si respuesta de Gemini está vacía', async () => {
+      const { generarPreguntasEntrevista, AiError, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue({ text: null });
+
+      try {
+        await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(502);
+        expect(err.message).toBe('Respuesta de Gemini vacía');
+      }
+    });
+
+    it('debe lanzar 502 si respuesta de Gemini no es JSON válido', async () => {
+      const { generarPreguntasEntrevista, AiError, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue({ text: 'no es json' });
+
+      try {
+        await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(502);
+        expect(err.message).toBe('Respuesta del modelo no es JSON válido');
+      }
+    });
+
+    it('debe lanzar 502 si Gemini no devuelve preguntas válidas', async () => {
+      const { generarPreguntasEntrevista, AiError, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse({ preguntas: [] }));
+
+      try {
+        await generarPreguntasEntrevista({ cargo: 'Test', familia: 'Test', unidad: 'Test' });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(502);
+        expect(err.message).toBe('El modelo no devolvió preguntas válidas');
+      }
+    });
+
+    it('debe descartar preguntas malformadas y normalizar categoría', async () => {
+      const preguntasMock = [
+        { categoria: 'conductual', pregunta: 'Pregunta válida', objetivo: 'Objetivo' },
+        { categoria: 'INVALIDA', pregunta: 'Otra válida', objetivo: 'Objetivo' },
+        { pregunta: 'Sin categoría', objetivo: 'Objetivo' },
+        null,
+      ];
+
+      const { generarPreguntasEntrevista, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse({ preguntas: preguntasMock }));
+
+      const resultado = await generarPreguntasEntrevista({
+        cargo: 'Test',
+        familia: 'Test',
+        unidad: 'Test',
+      });
+
+      expect(resultado.preguntas).toHaveLength(3);
+      expect(resultado.preguntas[0].categoria).toBe('conductual');
+      expect(resultado.preguntas[1].categoria).toBe('general');
+      expect(resultado.preguntas[2].categoria).toBe('general');
+    });
+
+    it('debe recortar strings a 100 caracteres', async () => {
+      const preguntasMock = [{ categoria: 'conductual', pregunta: 'Pregunta', objetivo: 'Objetivo' }];
+      const { generarPreguntasEntrevista, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse({ preguntas: preguntasMock }));
+
+      const largo = 'a'.repeat(150);
+      await generarPreguntasEntrevista({ cargo: largo, familia: largo, unidad: largo });
+
+      const call = generateContentMock.mock.calls[0];
+      const contents = call[0].contents;
+      // Verify the user-provided fields are truncated to 100 chars in the prompt
+      expect(contents).toContain('Cargo: ' + 'a'.repeat(100));
+      expect(contents).toContain('Familia de cargo: ' + 'a'.repeat(100));
+      expect(contents).toContain('Unidad: ' + 'a'.repeat(100));
+      // And not the full 150 chars
+      expect(contents).not.toContain('a'.repeat(101));
+    });
+
+    it('debe manejar cargo, familia, unidad no-strings', async () => {
+      const preguntasMock = [{ categoria: 'conductual', pregunta: 'Pregunta', objetivo: 'Objetivo' }];
+      const { generarPreguntasEntrevista, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse({ preguntas: preguntasMock }));
+
+      await generarPreguntasEntrevista({ cargo: null, familia: undefined, unidad: 123 });
+
+      const call = generateContentMock.mock.calls[0];
+      const contents = call[0].contents;
+      expect(contents).toContain('Cargo: ');
+      expect(contents).toContain('Familia de cargo: ');
+      expect(contents).toContain('Unidad: 123');
+    });
+  });
+
+  describe('analizarCVPotencial with Gemini', () => {
+    it('debe devolver análisis completo usando Gemini', async () => {
+      const analisisMock = {
+        puntaje_potencial: 85,
+        fortalezas: ['Experiencia en acuicultura', 'Liderazgo'],
+        areas_mejora: ['Inglés técnico'],
+        resumen_ejecutivo: 'Candidato sólido',
+        recomendacion: 'Alto potencial',
+      };
+
+      const { analizarCVPotencial, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      const resultado = await analizarCVPotencial({
+        cvText: 'Experiencia en acuicultura por 10 años...',
+        cargo: 'Jefe de Centro',
+        familiaCargo: 'Operaciones',
+        unidad: 'CECO Norte',
+        nombreCandidato: 'Juan Pérez',
+      });
+
+      expect(resultado.puntaje_potencial).toBe(85);
+      expect(resultado.fortalezas).toHaveLength(2);
+      expect(resultado.recomendacion).toBe('Alto potencial');
+      expect(resultado.modelo).toBe('gemini-test-model');
+      expect(generateContentMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('debe limitar puntaje entre 1 y 100', async () => {
+      const analisisMock = {
+        puntaje_potencial: 150,
+        fortalezas: ['F1'],
+        areas_mejora: ['M1'],
+        resumen_ejecutivo: 'Resumen',
+        recomendacion: 'Alto potencial',
+      };
+
+      const { analizarCVPotencial, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      const resultado = await analizarCVPotencial({
+        cvText: 'CV test',
+        cargo: 'Cargo',
+        familiaCargo: 'Familia',
+        unidad: 'Unidad',
+        nombreCandidato: 'Test',
+      });
+
+      expect(resultado.puntaje_potencial).toBe(100);
+    });
+
+    it('debe validar recomendación y usar default si inválida', async () => {
+      const analisisMock = {
+        puntaje_potencial: 50,
+        fortalezas: ['F1'],
+        areas_mejora: ['M1'],
+        resumen_ejecutivo: 'Resumen',
+        recomendacion: 'Invalid',
+      };
+
+      const { analizarCVPotencial, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      const resultado = await analizarCVPotencial({
+        cvText: 'CV test',
+        cargo: 'Cargo',
+        familiaCargo: 'Familia',
+        unidad: 'Unidad',
+        nombreCandidato: 'Test',
+      });
+
+      expect(resultado.recomendacion).toBe('Requiere evaluación adicional');
+    });
+
+    it('debe recortar fortalezas y áreas a máximo 3', async () => {
+      const analisisMock = {
+        puntaje_potencial: 70,
+        fortalezas: ['F1', 'F2', 'F3', 'F4', 'F5'],
+        areas_mejora: ['M1', 'M2', 'M3', 'M4'],
+        resumen_ejecutivo: 'Resumen',
+        recomendacion: 'Potencial medio',
+      };
+
+      const { analizarCVPotencial, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      const resultado = await analizarCVPotencial({
+        cvText: 'CV test',
+        cargo: 'Cargo',
+        familiaCargo: 'Familia',
+        unidad: 'Unidad',
+        nombreCandidato: 'Test',
+      });
+
+      expect(resultado.fortalezas).toHaveLength(3);
+      expect(resultado.areas_mejora).toHaveLength(3);
+    });
+
+    it('debe lanzar 502 si respuesta no es JSON válido', async () => {
+      const { analizarCVPotencial, AiError, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue({ text: 'no es json' });
+
+      try {
+        const result = await analizarCVPotencial({
+          cvText: 'CV test',
+          cargo: 'Cargo',
+          familiaCargo: 'Familia',
+          unidad: 'Unidad',
+          nombreCandidato: 'Test',
+        });
+        console.log('Unexpected result:', result);
+      } catch (err) {
+        console.log('Caught error:', err);
+        console.log('Error message:', err?.message);
+        console.log('Error status:', err?.status);
+        console.log('Error name:', err?.name);
+        console.log('Error instanceof AiError:', err instanceof AiError);
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(502);
+        expect(err.message).toBe('Respuesta del modelo no es JSON válido');
+      }
+    });
+
+    it('debe lanzar 500 si cliente Gemini no se puede inicializar', async () => {
+      const { analizarCVPotencial, AiError } = await getGeminiModule();
+      const mod = await import('./aiService.js');
+      mod.__setGeminiClientFactory(() => null);
+
+      try {
+        await analizarCVPotencial({
+          cvText: 'CV test',
+          cargo: 'Cargo',
+          familiaCargo: 'Familia',
+          unidad: 'Unidad',
+          nombreCandidato: 'Test',
+        });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(500);
+        expect(err.message).toBe('No se pudo inicializar cliente Gemini');
+      }
+    });
+
+    it('debe lanzar 502 si respuesta de Gemini está vacía', async () => {
+      const { analizarCVPotencial, AiError, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue({ text: null });
+
+      try {
+        await analizarCVPotencial({
+          cvText: 'CV test',
+          cargo: 'Cargo',
+          familiaCargo: 'Familia',
+          unidad: 'Unidad',
+          nombreCandidato: 'Test',
+        });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(502);
+        expect(err.message).toBe('Respuesta de Gemini vacía');
+      }
+    });
+
+    it('debe lanzar 502 si faltan campos requeridos', async () => {
+      const analisisMock = { puntaje_potencial: 85, fortalezas: ['F1'] }; // Missing areas_mejora, etc.
+      const { analizarCVPotencial, AiError, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      try {
+        await analizarCVPotencial({
+          cvText: 'CV test',
+          cargo: 'Cargo',
+          familiaCargo: 'Familia',
+          unidad: 'Unidad',
+          nombreCandidato: 'Test',
+        });
+      } catch (err) {
+        expect(err).toBeInstanceOf(AiError);
+        expect(err.status).toBe(502);
+        expect(err.message).toContain('Respuesta del modelo incompleta');
+      }
+    });
+
+    it('debe recortar strings de entrada a longitudes máximas', async () => {
+      const analisisMock = {
+        puntaje_potencial: 70,
+        fortalezas: ['F1'],
+        areas_mejora: ['M1'],
+        resumen_ejecutivo: 'Resumen',
+        recomendacion: 'Potencial medio',
+      };
+      const { analizarCVPotencial, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      const largo = 'a'.repeat(3000);
+      await analizarCVPotencial({
+        cvText: largo,
+        cargo: largo,
+        familiaCargo: largo,
+        unidad: largo,
+        nombreCandidato: largo,
+      });
+
+      const call = generateContentMock.mock.calls[0];
+      const contents = call[0].contents;
+      expect(contents.length).toBeLessThan(5000);
+    });
+
+    it('debe manejar inputs no-strings', async () => {
+      const analisisMock = {
+        puntaje_potencial: 70,
+        fortalezas: ['F1'],
+        areas_mejora: ['M1'],
+        resumen_ejecutivo: 'Resumen',
+        recomendacion: 'Potencial medio',
+      };
+      const { analizarCVPotencial, generateContentMock } = await getGeminiModule();
+      generateContentMock.mockResolvedValue(mockGeminiResponse(analisisMock));
+
+      await analizarCVPotencial({
+        cvText: null,
+        cargo: null,
+        familiaCargo: undefined,
+        unidad: 123,
+        nombreCandidato: null,
+      });
+
+      const call = generateContentMock.mock.calls[0];
+      const contents = call[0].contents;
+      expect(contents).toContain('Candidato: ');
+      expect(contents).toContain('Unidad: 123');
+    });
   });
 });

@@ -5,6 +5,8 @@ import { AuthProvider } from '../context/AuthContext';
 import SolicitudesPage from './SolicitudesPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 import AppLayout from '../layouts/AppLayout';
+import { vi } from 'vitest';
+import * as apiModule from '../api';
 
 // Usuario de prueba para autenticación
 const mockUser = {
@@ -14,9 +16,33 @@ const mockUser = {
   rol: 'analista',
 };
 
+// Helper to create a valid JWT token for testing
+const createTestToken = (payload) => {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const encodedHeader = btoa(JSON.stringify(header)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const encodedPayload = btoa(JSON.stringify(payload)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const signature = btoa('test-signature').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${encodedHeader}.${encodedPayload}.${signature}`;
+};
+
+const createValidPayload = (overrides = {}) => ({
+  sub: '1',
+  email: 'analista@aquachile.cl',
+  rol: 'analista',
+  nombre: 'Analista de Reclutamiento',
+  exp: Math.floor(Date.now() / 1000) + 3600,
+  ...overrides,
+});
+
 const renderSolicitudesPage = () => {
-  // Setear sesión en localStorage antes de renderizar
-  localStorage.setItem('aquachile_session', JSON.stringify(mockUser));
+  // Set up localStorage with valid token and session (using AuthContext keys)
+  const validToken = createTestToken(createValidPayload());
+  localStorage.setItem('aq_access_token', validToken);
+  localStorage.setItem('aq_session', JSON.stringify({
+    user: mockUser,
+    loginTime: Date.now(),
+    expiresAt: Date.now() + 8 * 60 * 60 * 1000
+  }));
 
   return render(
     <MemoryRouter initialEntries={['/solicitudes']}>
@@ -37,12 +63,24 @@ describe('SolicitudesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    global.fetch = vi.fn();
+    // Mock fetch for silent refresh - return a valid token
+    const validToken = createTestToken(createValidPayload());
+    global.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ accessToken: validToken, user: mockUser }),
+    });
+    // Mock api calls - SolicitudesPage uses api.candidates.list(), FormSolicitud uses api.candidates.listAvailableForSolicitud()
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockResolvedValue([]);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValue([]);
+    vi.spyOn(apiModule.api.candidates, 'listAvailableForSolicitud').mockResolvedValue([]);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValue([]);
   });
 
-  it('muestra skeleton mientras carga', () => {
+  it('muestra skeleton mientras carga', async () => {
+    // Simular fetch que no resuelve inmediatamente
     let resolveFetch;
-    global.fetch.mockImplementationOnce(() => new Promise(r => { resolveFetch = r; }));
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockImplementationOnce(() => new Promise(r => { resolveFetch = r; }));
 
     renderSolicitudesPage();
 
@@ -76,10 +114,9 @@ describe('SolicitudesPage', () => {
       { id: 1, nombre: 'Analista 1', correo: 'analista1@aquachile.cl', rol: 'analista' },
     ];
 
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => mockSolicitudes })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockCandidatos })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockUsuarios });
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockResolvedValueOnce(mockSolicitudes);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce(mockCandidatos);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValueOnce(mockUsuarios);
 
     renderSolicitudesPage();
 
@@ -110,14 +147,15 @@ describe('SolicitudesPage', () => {
       expect(screen.getByText('Pendiente')).toBeInTheDocument();
     });
 
-    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(apiModule.api.solicitudes.list).toHaveBeenCalledTimes(1);
+    expect(apiModule.api.candidates.list).toHaveBeenCalledTimes(1);
+    expect(apiModule.api.users.list).toHaveBeenCalledTimes(1);
   });
 
   it('muestra error si falla la carga de solicitudes', async () => {
-    global.fetch
-      .mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Internal Server Error' })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] });
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockRejectedValueOnce(new Error('HTTP 500: Internal Server Error'));
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce([]);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValueOnce([]);
 
     renderSolicitudesPage();
 
@@ -127,11 +165,11 @@ describe('SolicitudesPage', () => {
   });
 
   it('permite reintentar carga tras error', async () => {
-    global.fetch
+    vi.spyOn(apiModule.api.solicitudes, 'list')
       .mockRejectedValueOnce(new Error('Network Error'))
-      .mockResolvedValueOnce({ ok: true, json: async () => [] })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] });
+      .mockResolvedValueOnce([]);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValue([]);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValue([]);
 
     renderSolicitudesPage();
 
@@ -144,15 +182,14 @@ describe('SolicitudesPage', () => {
     await waitFor(() => {
       // loadAll hace 3 fetches (solicitudes, candidatos, usuarios)
       // 1 fallido + 2 exitosos (candidatos, usuarios) + 3 retry = 6, pero puede ser 8 por Promise.all
-      expect(global.fetch).toHaveBeenCalledTimes(8);
+      expect(apiModule.api.solicitudes.list).toHaveBeenCalledTimes(2);
     });
   });
 
   it('renderiza FormSolicitud para crear nuevas solicitudes', async () => {
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => [] })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] })
-      .mockResolvedValueOnce({ ok: true, json: async () => [] });
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockResolvedValueOnce([]);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce([]);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValueOnce([]);
 
     renderSolicitudesPage();
 
@@ -186,11 +223,10 @@ describe('SolicitudesPage', () => {
       fecha_solicitud: '2026-09-15',
     };
 
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => mockSolicitudes })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockCandidatos })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockUsuarios })
-      .mockResolvedValueOnce({ ok: true, json: async () => newSolicitud });
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockResolvedValueOnce(mockSolicitudes);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce(mockCandidatos);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValueOnce(mockUsuarios);
+    vi.spyOn(apiModule.api.solicitudes, 'create').mockResolvedValueOnce(newSolicitud);
 
     renderSolicitudesPage();
 
@@ -208,10 +244,9 @@ describe('SolicitudesPage', () => {
     const mockCandidatos = [{ id: 1, nombre: 'Test', email: 'test@test.cl' }];
     const mockUsuarios = [{ id: 1, nombre: 'Analista', correo: 'a@a.cl', rol: 'analista' }];
 
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => mockSolicitudes })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockCandidatos })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockUsuarios });
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockResolvedValueOnce(mockSolicitudes);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce(mockCandidatos);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValueOnce(mockUsuarios);
 
     renderSolicitudesPage();
 
@@ -231,10 +266,9 @@ describe('SolicitudesPage', () => {
     const mockCandidatos = [{ id: 1, nombre: 'Test', email: 'test@test.cl' }];
     const mockUsuarios = [{ id: 1, nombre: 'Analista', correo: 'a@a.cl', rol: 'analista' }];
 
-    global.fetch
-      .mockResolvedValueOnce({ ok: true, json: async () => mockSolicitudes })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockCandidatos })
-      .mockResolvedValueOnce({ ok: true, json: async () => mockUsuarios });
+    vi.spyOn(apiModule.api.solicitudes, 'list').mockResolvedValueOnce(mockSolicitudes);
+    vi.spyOn(apiModule.api.candidates, 'list').mockResolvedValueOnce(mockCandidatos);
+    vi.spyOn(apiModule.api.users, 'list').mockResolvedValueOnce(mockUsuarios);
 
     renderSolicitudesPage();
 

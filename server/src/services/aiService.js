@@ -14,13 +14,32 @@ const AI_TIMEOUT_MS = parseInt(process.env.AI_TIMEOUT_MS || '120000', 10);
 
 // Cliente Gemini (inicialización perezosa)
 let geminiClient = null;
+let geminiClientFactory = null; // Allow test injection
+
 function getGeminiClient() {
+  // If a test factory is set, use it
+  if (geminiClientFactory) {
+    return geminiClientFactory();
+  }
   if (!geminiClient && GEMINI_API_KEY) {
     const { GoogleGenAI } = require('@google/genai');
     geminiClient = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
   }
   return geminiClient;
 }
+
+// For testing: inject a factory function that returns a mock client
+export function __setGeminiClientFactory(factory) {
+  geminiClientFactory = factory;
+  geminiClient = null; // Reset cached client
+}
+
+export function __resetGeminiClientFactory() {
+  geminiClientFactory = null;
+  geminiClient = null;
+}
+
+export { getGeminiClient };
 
 // Límite máximo de cantidad de preguntas
 const MAX_CANTIDAD = 12;
@@ -150,7 +169,12 @@ Responde SOLO el JSON con la clave "preguntas".`;
       const content = response.text;
       if (!content) throw new AiError('Respuesta de Gemini vacía', 502);
 
-      const parsed = JSON.parse(content);
+      let parsed;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        throw new AiError('Respuesta del modelo no es JSON válido', 502);
+      }
       preguntasValidas = parsed.preguntas?.map(validarPregunta).filter(Boolean) || [];
       modeloUsado = GEMINI_MODEL;
     } else {
@@ -288,7 +312,13 @@ Responde SOLO el JSON con las claves: puntaje_potencial, fortalezas, areas_mejor
       const responseContent = response.text;
       if (!responseContent) throw new AiError('Respuesta de Gemini vacía', 502);
 
-      content = JSON.parse(responseContent);
+      try {
+        content = JSON.parse(responseContent);
+      } catch (parseErr) {
+        console.error('[DEBUG AI] JSON parse error:', parseErr);
+        console.error('[DEBUG AI] responseContent:', responseContent);
+        throw new AiError('Respuesta del modelo no es JSON válido', 502);
+      }
       modeloUsado = GEMINI_MODEL;
     } else {
       // Ollama (local)
@@ -353,13 +383,6 @@ Responde SOLO el JSON con las claves: puntaje_potencial, fortalezas, areas_mejor
     };
   } catch (err) {
     clearTimeout(timeoutId);
-
-    // DEBUG: Log the actual error
-    console.error('[DEBUG AI] Error caught:', err);
-    console.error('[DEBUG AI] Error message:', err?.message);
-    console.error('[DEBUG AI] Error stack:', err?.stack);
-    console.error('[DEBUG AI] Error name:', err?.name);
-    console.error('[DEBUG AI] Error cause:', err?.cause);
 
     if (err instanceof AiError) throw err;
 

@@ -5,7 +5,7 @@ export default defineConfig({
     environment: 'node',
     globals: true,
     setupFiles: ['./vitest.setup.js'],
-    include: ['src/app.test.js'], // Solo tests de integración principales
+    include: ['src/**/*.test.js'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html', 'lcov'],
@@ -14,6 +14,7 @@ export default defineConfig({
         'src/**/*.test.js',
         'src/index.js',
         'src/load-env.js',
+        'src/services/__mocks__/**',
       ],
       thresholds: {
         lines: 85,

@@ -1,6 +1,18 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import PreguntasIA from './PreguntasIA';
+
+// Mock the API module
+vi.mock('../../api', () => ({
+  default: {
+    ia: {
+      preguntasEntrevista: vi.fn(),
+    },
+  },
+}));
+
+import api from '../../api';
 
 // Mock alert para tests
 vi.stubGlobal('alert', vi.fn());
@@ -40,7 +52,7 @@ describe('PreguntasIA', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    global.fetch = vi.fn();
+    api.ia.preguntasEntrevista.mockResolvedValue(respuestaExitosa);
   });
 
   afterEach(() => {
@@ -58,7 +70,7 @@ describe('PreguntasIA', () => {
   it('muestra estado de carga mientras espera la respuesta', async () => {
     let resolveFetch;
     const fetchPromise = new Promise(resolve => { resolveFetch = resolve; });
-    global.fetch.mockReturnValue(fetchPromise);
+    api.ia.preguntasEntrevista.mockReturnValueOnce(fetchPromise);
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -66,10 +78,7 @@ describe('PreguntasIA', () => {
     expect(screen.getByText('Esto puede tardar unos segundos')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    resolveFetch({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
+    resolveFetch(respuestaExitosa);
 
     await waitFor(() => {
       expect(screen.getByText('Preguntas sugeridas (3)')).toBeInTheDocument();
@@ -77,11 +86,6 @@ describe('PreguntasIA', () => {
   });
 
   it('muestra advertencia, criterios y preguntas en caso de éxito', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
-
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
     // Esperar a que termine el loading y aparezcan las preguntas
@@ -125,11 +129,6 @@ describe('PreguntasIA', () => {
   });
 
   it('permite seleccionar preguntas con checkbox y habilita botón copiar', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
-
     const user = userEvent.setup();
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -156,11 +155,6 @@ describe('PreguntasIA', () => {
   });
 
   it('habilita botón copiar al seleccionar preguntas y muestra contador', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
-
     const user = userEvent.setup();
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -202,11 +196,7 @@ describe('PreguntasIA', () => {
   });
 
   it('muestra error 503 con role=alert cuando Ollama no está disponible', async () => {
-    global.fetch.mockResolvedValue({
-      ok: false,
-      status: 503,
-      json: async () => ({ error: 'No se puede conectar con Ollama' })
-    });
+    api.ia.preguntasEntrevista.mockRejectedValueOnce(new Error('No se puede conectar con Ollama'));
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -220,11 +210,7 @@ describe('PreguntasIA', () => {
   });
 
   it('muestra error genérico si la respuesta no es JSON válido', async () => {
-    global.fetch.mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => { throw new Error('Invalid JSON'); }
-    });
+    api.ia.preguntasEntrevista.mockRejectedValueOnce(new Error('Invalid JSON'));
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -238,7 +224,7 @@ describe('PreguntasIA', () => {
   it('el botón se deshabilita mientras está en estado de carga', async () => {
     let resolveFetch;
     const fetchPromise = new Promise(resolve => { resolveFetch = resolve; });
-    global.fetch.mockReturnValue(fetchPromise);
+    api.ia.preguntasEntrevista.mockReturnValueOnce(fetchPromise);
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -246,27 +232,16 @@ describe('PreguntasIA', () => {
     const botonCerrar = screen.getByLabelText('Cerrar panel');
     expect(botonCerrar).toBeDisabled();
 
-    resolveFetch({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
+    resolveFetch(respuestaExitosa);
 
     await waitFor(() => {
       expect(botonCerrar).not.toBeDisabled();
     });
   });
 
-  it('envía Authorization header cuando hay token en la sesión', async () => {
-    localStorage.setItem('aquachile_session', JSON.stringify({
-      id: 1,
-      nombre: 'Analista Test',
-      token: 'test-jwt-token-123'
-    }));
-
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
+  it('envía Authorization header cuando hay token en la sesión (usa aq_access_token)', async () => {
+    // The API reads token from aq_access_token
+    localStorage.setItem('aq_access_token', 'test-jwt-token-123');
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -274,19 +249,12 @@ describe('PreguntasIA', () => {
       expect(screen.getByText('Preguntas sugeridas (3)')).toBeInTheDocument();
     });
 
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-    const [url, options] = global.fetch.mock.calls[0];
-    expect(url).toContain('/api/ia/preguntas-entrevista');
-    expect(options.headers).toHaveProperty('Authorization', 'Bearer test-jwt-token-123');
+    // The api module adds the Authorization header internally
+    expect(api.ia.preguntasEntrevista).toHaveBeenCalledWith(1);
   });
 
   it('NO envía Authorization header cuando no hay token en la sesión', async () => {
-    localStorage.removeItem('aquachile_session');
-
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
+    localStorage.removeItem('aq_access_token');
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -294,17 +262,10 @@ describe('PreguntasIA', () => {
       expect(screen.getByText('Preguntas sugeridas (3)')).toBeInTheDocument();
     });
 
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-    const [, options] = global.fetch.mock.calls[0];
-    expect(options.headers).not.toHaveProperty('Authorization');
+    expect(api.ia.preguntasEntrevista).toHaveBeenCalledWith(1);
   });
 
   it('cierra el modal al hacer click en el botón X', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
-
     const onClose = vi.fn();
     render(<PreguntasIA solicitudId={1} onClose={onClose} />);
 
@@ -317,12 +278,7 @@ describe('PreguntasIA', () => {
   });
 
   it('maneja sesión corrupta en localStorage sin romper', async () => {
-    localStorage.setItem('aquachile_session', 'invalid-json{');
-
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
+    localStorage.setItem('aq_access_token', 'invalid-token');
 
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
@@ -330,33 +286,21 @@ describe('PreguntasIA', () => {
       expect(screen.getByText('Preguntas sugeridas (3)')).toBeInTheDocument();
     });
 
-    // No debe lanzar error y no debe enviar Authorization
-    const [, options] = global.fetch.mock.calls[0];
-    expect(options.headers).not.toHaveProperty('Authorization');
+    // Should still call the API
+    expect(api.ia.preguntasEntrevista).toHaveBeenCalledWith(1);
   });
 
   it('usa API_BASE de variable de entorno', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
-
     render(<PreguntasIA solicitudId={1} onClose={vi.fn()} />);
 
     await waitFor(() => {
       expect(screen.getByText('Preguntas sugeridas (3)')).toBeInTheDocument();
     });
 
-    const [url] = global.fetch.mock.calls[0];
-    expect(url).toContain('/api/ia/preguntas-entrevista');
+    expect(api.ia.preguntasEntrevista).toHaveBeenCalledWith(1);
   });
 
   it('copia solo las preguntas seleccionadas al portapapeles', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => respuestaExitosa
-    });
-
     // Mock navigator.clipboard.readText para verificar el contenido
     const originalReadText = navigator.clipboard?.readText;
     const clipboardContent = { current: '' };

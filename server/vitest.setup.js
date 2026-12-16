@@ -24,25 +24,6 @@ vi.mock('pg', () => ({
 }));
 
 // ============================================
-// Mock aiService
-// ============================================
-const generarPreguntasEntrevistaMock = vi.fn();
-const analizarCVPotencialMock = vi.fn();
-const AiErrorMock = class extends Error {
-  constructor(message, status) {
-    super(message);
-    this.name = 'AiError';
-    this.status = status;
-  }
-};
-
-vi.mock('./src/services/aiService.js', () => ({
-  generarPreguntasEntrevista: generarPreguntasEntrevistaMock,
-  analizarCVPotencial: analizarCVPotencialMock,
-  AiError: AiErrorMock,
-}));
-
-// ============================================
 // Mock Google services (email, calendar, drive)
 // ============================================
 const mockEmailService = {
@@ -73,23 +54,8 @@ const mockDriveService = {
   downloadFile: vi.fn().mockResolvedValue({ success: true, content: [Buffer.from('test')] }),
 };
 
-vi.mock('./src/services/serviceLoader.js', () => ({
-  loadServices: vi.fn().mockResolvedValue({
-    emailService: mockEmailService,
-    calendarService: mockCalendarService,
-    driveService: mockDriveService,
-  }),
-  _mocks: {
-    emailService: mockEmailService,
-    calendarService: mockCalendarService,
-    driveService: mockDriveService,
-  },
-  _reset: () => {
-    Object.values(mockEmailService).forEach(fn => fn.mockClear?.());
-    Object.values(mockCalendarService).forEach(fn => fn.mockClear?.());
-    Object.values(mockDriveService).forEach(fn => fn.mockClear?.());
-  },
-}));
+// serviceLoader is mocked in individual test files (google.test.js, app.test.js)
+// to avoid conflicts with hoisted mocks
 
 // ============================================
 // Mock dotenv
@@ -111,44 +77,19 @@ vi.mock('pdf-parse', () => ({
 }));
 
 // ============================================
-// Mock express-fileupload
-// ============================================
-vi.mock('express-fileupload', () => ({
-  default: vi.fn(() => (req, res, next) => {
-    req.files = req.files || {};
-    next();
-  }),
-  __esModule: true,
-}));
-
-// ============================================
-// Mock cookie-parser
+// Mock cookie-parser - parses Cookie header
 // ============================================
 vi.mock('cookie-parser', () => ({
   default: vi.fn(() => (req, res, next) => {
-    req.cookies = req.cookies || {};
+    const cookieHeader = req.headers.cookie || '';
+    req.cookies = {};
+    cookieHeader.split(';').forEach(cookie => {
+      const [key, value] = cookie.split('=').map(c => c.trim());
+      if (key) req.cookies[key] = value;
+    });
     next();
   }),
   __esModule: true,
-}));
-
-// ============================================
-// Mock jsonwebtoken
-// ============================================
-vi.mock('jsonwebtoken', () => ({
-  default: {
-    sign: vi.fn((payload, secret, options) => `mock-token-${JSON.stringify(payload)}`),
-    verify: vi.fn((token, secret) => {
-      if (token.includes('refresh')) return { sub: '1', type: 'refresh' };
-      return { sub: '1', email: 'test@test.cl', rol: 'analista', nombre: 'Test User' };
-    }),
-    decode: vi.fn((token) => ({ sub: '1' })),
-  },
-  sign: vi.fn((payload, secret, options) => `mock-token-${JSON.stringify(payload)}`),
-  verify: vi.fn((token, secret) => {
-    if (token.includes('refresh')) return { sub: '1', type: 'refresh' };
-    return { sub: '1', email: 'test@test.cl', rol: 'analista', nombre: 'Test User' };
-  }),
 }));
 
 // ============================================
@@ -197,6 +138,37 @@ vi.mock('resend', () => ({
 }));
 
 // ============================================
+// Mock jsonwebtoken - returns analista role (matches vitest.setup.js)
+// Note: app.test.js has its own hoisted mock that overrides this for admin role
+// ============================================
+vi.mock('jsonwebtoken', () => ({
+  default: {
+    sign: vi.fn((payload, secret, options) => `mock-token-${JSON.stringify(payload)}`),
+    verify: vi.fn((token, secret) => {
+      if (token?.includes('refresh')) return { sub: '1', type: 'refresh' };
+      return { sub: '1', email: 'test@test.cl', rol: 'analista', nombre: 'Test User' };
+    }),
+    decode: vi.fn((token) => ({ sub: '1' })),
+  },
+  sign: vi.fn((payload, secret, options) => `mock-token-${JSON.stringify(payload)}`),
+  verify: vi.fn((token, secret) => {
+    if (token?.includes('refresh')) return { sub: '1', type: 'refresh' };
+    return { sub: '1', email: 'test@test.cl', rol: 'analista', nombre: 'Test User' };
+  }),
+}));
+
+// ============================================
+// Mock express-fileupload
+// ============================================
+vi.mock('express-fileupload', () => ({
+  default: vi.fn(() => (req, res, next) => {
+    req.files = req.files || {};
+    next();
+  }),
+  __esModule: true,
+}));
+
+// ============================================
 // Test upload directory setup
 // ============================================
 const TEST_UPLOAD_DIR = path.join(os.tmpdir(), 'aquachile_test_uploads');
@@ -233,8 +205,6 @@ beforeEach(() => {
   poolMock.query.mockReset();
   poolMock.end.mockReset();
   poolMock.connect.mockReset();
-  generarPreguntasEntrevistaMock.mockReset();
-  analizarCVPotencialMock.mockReset();
   Object.values(mockEmailService).forEach(fn => fn.mockClear?.());
   Object.values(mockCalendarService).forEach(fn => fn.mockClear?.());
   Object.values(mockDriveService).forEach(fn => fn.mockClear?.());
@@ -245,8 +215,6 @@ beforeEach(() => {
 // ============================================
 export {
   poolMock,
-  generarPreguntasEntrevistaMock,
-  analizarCVPotencialMock,
   mockEmailService,
   mockCalendarService,
   mockDriveService,

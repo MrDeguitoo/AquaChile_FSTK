@@ -12,4 +12,11 @@ async function loadServices() {
   return { emailService, calendarService, driveService };
 }
 
+// For testing: reset cached services so mocks are re-imported
+export function __resetServices() {
+  emailService = null;
+  calendarService = null;
+  driveService = null;
+}
+
 export { loadServices };
